@@ -429,6 +429,32 @@ pub static FNS: &[ApiFn] = &[
         }
     ),
     def!(
+        "navigator.set_destination",
+        "navigator",
+        [p("x", "number"), p("y", "number"), o("name", "string")],
+        "boolean",
+        "The navigator routes the player to map point `x`, `y` (map metres), as a destination chosen on its city map: the route on the map, the next turn, the distance; `name` is shown for it. `navigator.clear_destination()` goes back to the duty's route.",
+        NEW,
+        Ui,
+        false,
+        |c, a| {
+            let (x, y) = (a.num(0)?, a.num(1)?);
+            let name = a.opt_str(2)?;
+            Ok::<_, ApiError>(c.io().nav_set_destination(x, y, name))
+        }
+    ),
+    def!(
+        "navigator.clear_destination",
+        "navigator",
+        [],
+        "boolean",
+        "The navigator forgets a destination set by `navigator.set_destination` (or chosen on its map) and goes back to the duty's route.",
+        NEW,
+        Ui,
+        false,
+        |c, a| c.io().nav_clear_destination()
+    ),
+    def!(
         "traffic.set_priority",
         "traffic",
         [p("on", "bool")],

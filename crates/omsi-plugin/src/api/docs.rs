@@ -14,6 +14,7 @@ pub const GROUPS: &[(&str, &str)] = &[
     ("object", "Scenery objects (for scripts a .sco names)"),
     ("traffic", "AI traffic"),
     ("people", "People"),
+    ("navigator", "Navigator"),
     ("time", "Time"),
     ("weather", "Weather"),
     ("camera", "Camera"),

@@ -6,8 +6,8 @@ use common::{Game, dir};
 use omsi_plugin::{HostConfig, Plugins};
 use std::path::Path;
 
-fn load() -> (Plugins, std::path::PathBuf) {
-    let d = dir("police");
+fn load(tag: &str) -> (Plugins, std::path::PathBuf) {
+    let d = dir(tag);
     let from = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/police"));
     std::fs::create_dir_all(d.join("police")).unwrap();
     for f in std::fs::read_dir(from).unwrap().flatten() {
@@ -48,7 +48,7 @@ fn toasted(p: &Plugins, what: &str) -> bool {
 
 #[test]
 fn the_police_mod_goes_on_duty_takes_a_call_and_stops_a_car() {
-    let (mut p, _d) = load();
+    let (mut p, _d) = load("police-duty");
     let mut g = Game::new();
     for _ in 0..3 {
         p.frame(&mut g);
@@ -145,7 +145,7 @@ end
 
 #[test]
 fn the_police_mod_on_foot_with_priority_and_backup() {
-    let (mut p, _d) = load();
+    let (mut p, _d) = load("police-foot");
     let mut g = Game::new();
     p.frame(&mut g);
     let owner = p.ui.borrow().panels()[0].owner;

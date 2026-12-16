@@ -28,6 +28,8 @@ local GREY = "#7F8EAB"
 
 local settings = omsi.plugin.settings({
   { key = "callsign", type = "text", label = "Callsign", default = "17-01" },
+  { key = "unit", type = "choice", label = "Unit", choices = { "Emergency Response", "Traffic Police", "Community Policing" }, default = "Emergency Response" },
+  { key = "auto_duty", type = "bool", label = "Go on duty when the game starts", default = false },
   { key = "rate", type = "number", label = "Calls per hour (average)", default = 6, min = 1, max = 30, step = 1 },
   { key = "min_dist", type = "number", label = "Calls from (m)", default = 400, min = 100, max = 2000, step = 50 },
   { key = "max_dist", type = "number", label = "Calls up to (m)", default = 1600, min = 300, max = 4000, step = 100 },
@@ -52,6 +54,21 @@ local settings = omsi.plugin.settings({
 local HAS_STOP = omsi.traffic.pull_over ~= nil
 local HAS_PRIORITY = omsi.traffic.set_priority ~= nil
 local HAS_GOALS = omsi.traffic.drive_to ~= nil and omsi.traffic.flee ~= nil
+local HAS_NAV = omsi.navigator ~= nil and omsi.navigator.set_destination ~= nil
+
+-- The navigator's route to a place (a call, a suspect), or back to nothing.
+local nav_target = nil
+local function route_to(x, y, name)
+  if not HAS_NAV then return end
+  if nav_target and nav_target.name == name and math.abs(nav_target.x - x) < 25 and math.abs(nav_target.y - y) < 25 then return end
+  nav_target = { x = x, y = y, name = name }
+  omsi.navigator.set_destination(x, y, name)
+end
+local function route_off()
+  if not HAS_NAV or not nav_target then return end
+  nav_target = nil
+  omsi.navigator.clear_destination()
+end
 
 -------------------------------------------------------------------------------------------
 -- state and career
@@ -202,7 +219,15 @@ local function road_point()
     local lane = omsi.map.lane(px, py)
     if lane and lane.distance and lane.distance < 6 then
       local name = lane.name
-      if not name or name == "" then name = "unknown road" end
+      if not name or name == "" then
+        -- (a map whose lanes carry no street names: the nearest stop names the place)
+        local best, bd = nil, 400
+        for _, st in ipairs(omsi.map.stops() or {}) do
+          local dd = dist(px, py, st.x, st.y)
+          if st.name and st.name ~= "" and dd < bd then best, bd = st.name, dd end
+        end
+        name = best and ("near " .. best) or "unknown road"
+      end
       return px, py, name, lane.speed_limit
     end
   end
@@ -368,15 +393,27 @@ local KINDS = {
   },
 }
 
+-- The calls each unit gets (Emergency Response: all of them).
+local UNIT_CALLS = {
+  ["Traffic Police"] = { ongeval = true, pech = true, wegwerk = true, controle = true, snelheid = true, letsel = true, gestolen = true, alcohol = true },
+  ["Community Policing"] = { overlast = true, verdacht = true, winkel = true, controle = true, pech = true },
+}
+
 local function pick_kind()
-  local sum = 0
-  for _, k in ipairs(KINDS) do sum = sum + k.weight end
-  local r = math.random() * sum
+  local only = UNIT_CALLS[settings.unit or ""]
+  local list = {}
   for _, k in ipairs(KINDS) do
+    if not only or only[k.id] then list[#list + 1] = k end
+  end
+  if #list == 0 then list = KINDS end
+  local sum = 0
+  for _, k in ipairs(list) do sum = sum + k.weight end
+  local r = math.random() * sum
+  for _, k in ipairs(list) do
     r = r - k.weight
     if r <= 0 then return k end
   end
-  return KINDS[1]
+  return list[1]
 end
 
 local call_no = omsi.storage.get("call_no") or 1000
@@ -786,7 +823,7 @@ local function set_duty(on)
     career.shifts = career.shifts + 1
     save()
     schedule_next()
-    toast(settings.callsign .. " is on duty as " .. rank(career.points) .. ". Have a good shift!", "Dispatch")
+    toast(settings.callsign .. " (" .. (settings.unit or "Emergency Response") .. ") is on duty as " .. rank(career.points) .. ". Have a good shift!", "Dispatch")
     sound("dispatch.wav")
     note("On duty")
   else
@@ -796,6 +833,7 @@ local function set_duty(on)
     if S.chase then omsi.traffic.clear_goal(S.chase.id); S.chase = nil end
     if S.priority then set_priority(false) end
     S.offer = nil
+    route_off()
     S.status = "Off duty"
     S.next_call = nil
     toast(settings.callsign .. " is off duty.", "Dispatch")
@@ -1118,6 +1156,15 @@ local function tick()
   end
   backup_tick()
   chase_tick()
+  -- the navigator's route: to the suspect, to the call, or none
+  if S.chase then
+    local car = omsi.traffic.get(S.chase.id)
+    if car then route_to(car.x, car.y, "Suspect " .. S.chase.plate) end
+  elseif S.call and not S.call.arrived then
+    route_to(S.call.x, S.call.y, "Call " .. S.call.no .. ": " .. S.call.kind.title)
+  else
+    route_off()
+  end
 end
 
 omsi.every(1, function()
@@ -1157,9 +1204,11 @@ omsi.on("stop", function()
   if S.chase and HAS_GOALS then omsi.traffic.clear_goal(S.chase.id) end
   if S.priority and HAS_PRIORITY then omsi.traffic.set_priority(false) end
   ui.remove(HUD)
+  route_off()
   save()
 end)
 
 math.randomseed(os.time())
+if settings.auto_duty then omsi.after(3, function() if not S.duty then set_duty(true); panel() end end) end
 note("Police mod loaded. " .. keyname(settings.key_duty) .. " = on duty.")
 panel()

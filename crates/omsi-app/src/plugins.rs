@@ -1122,6 +1122,20 @@ impl PluginIo for Io<'_> {
             .and_then(|a| a.session.traffic.as_mut())
             .is_some_and(|t| t.clear_goal(id))
     }
+    fn nav_set_destination(&mut self, x: f64, y: f64, name: Option<String>) -> bool {
+        let Some(n) = self.app_mut().and_then(|a| a.menus.navigator.as_mut()) else {
+            return false;
+        };
+        n.set_destination(glam::DVec2::new(x, y), name);
+        true
+    }
+    fn nav_clear_destination(&mut self) -> bool {
+        let Some(n) = self.app_mut().and_then(|a| a.menus.navigator.as_mut()) else {
+            return false;
+        };
+        n.cancel_destination();
+        true
+    }
     fn traffic_set_priority(&mut self, on: bool) -> bool {
         crate::traffic::PLUGIN_PRIORITY.store(on, std::sync::atomic::Ordering::Relaxed);
         true

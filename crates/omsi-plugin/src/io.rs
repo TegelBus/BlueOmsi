@@ -383,6 +383,15 @@ pub trait PluginIo {
     fn traffic_clear_goal(&mut self, _id: u64) -> bool {
         false
     }
+    /// The navigator routes the player to a map point (a call, a place), as a destination
+    /// chosen on its city map.
+    fn nav_set_destination(&mut self, _x: f64, _y: f64, _name: Option<String>) -> bool {
+        false
+    }
+    /// The navigator goes back to the duty's route.
+    fn nav_clear_destination(&mut self) -> bool {
+        false
+    }
     /// Put an extra AI bus on trip `trip` (from 1 in the tour's order) of `line`/`tour` at
     /// the trip's beginning, using the tour's vehicle from the ailists: its id, or why it
     /// could not be put on the road.

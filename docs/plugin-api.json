@@ -3056,6 +3056,42 @@
       "permission": "ui"
     },
     {
+      "name": "navigator.clear_destination",
+      "group": "navigator",
+      "since": "0.2.22",
+      "doc": "The navigator forgets a destination set by `navigator.set_destination` (or chosen on its map) and goes back to the duty's route.",
+      "params": [],
+      "returns": "boolean",
+      "multi": false,
+      "permission": "ui"
+    },
+    {
+      "name": "navigator.set_destination",
+      "group": "navigator",
+      "since": "0.2.22",
+      "doc": "The navigator routes the player to map point `x`, `y` (map metres), as a destination chosen on its city map: the route on the map, the next turn, the distance; `name` is shown for it. `navigator.clear_destination()` goes back to the duty's route.",
+      "params": [
+        {
+          "name": "x",
+          "type": "number",
+          "optional": false
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "optional": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "optional": true
+        }
+      ],
+      "returns": "boolean",
+      "multi": false,
+      "permission": "ui"
+    },
+    {
       "name": "net.close",
       "group": "system",
       "since": "unreleased",

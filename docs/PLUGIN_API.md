@@ -1982,6 +1982,32 @@ Parameters: `stop` integer.
 local waiting = omsi.people.waiting(stop_id)
 ```
 
+## Navigator
+
+`omsi.navigator.*` gives the navigator a destination of the plugin's: a call to drive to, a place to visit.
+
+### omsi.navigator.clear_destination
+
+`omsi.navigator.clear_destination()` → boolean
+
+The navigator forgets a destination set by `navigator.set_destination` (or chosen on its map) and goes back to the duty's route.
+
+*Since unreleased. Permission: `ui`.*
+
+### omsi.navigator.set_destination
+
+`omsi.navigator.set_destination(x, y, [name])` → boolean
+
+The navigator routes the player to map point `x`, `y` (map metres), as a destination chosen on its city map: the route on the map, the next turn, the distance; `name` is shown for it. `navigator.clear_destination()` goes back to the duty's route.
+
+Parameters: `x` number; `y` number; `name` string, optional.
+
+*Since unreleased. Permission: `ui`.*
+
+```lua
+omsi.navigator.set_destination(1250, -340, "Call 1004: Traffic collision")
+```
+
 ## Time and date
 
 `omsi.world.*` reads and sets the game's clock, date and pause; `omsi.clock()` is the time of day as text.
