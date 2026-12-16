@@ -25,6 +25,7 @@ local LIGHT = "#4D90FF"
 local RED = "#E04848"
 local GREEN = "#2E9E6A"
 local GREY = "#7F8EAB"
+local function small(text, color) return { type = "text", text = text, size = 12, color = color or GREY } end
 
 local settings = omsi.plugin.settings({
   { key = "callsign", type = "text", label = "Callsign", default = "17-01" },
@@ -38,6 +39,7 @@ local settings = omsi.plugin.settings({
   { key = "hud", type = "bool", label = "On-screen marker", default = true },
   { key = "sounds", type = "bool", label = "Radio sounds", default = true },
   { key = "pursuits", type = "bool", label = "Pursuits (drivers who flee)", default = true },
+  { key = "other_units", type = "bool", label = "Other units on patrol and on the radio", default = true },
   { key = "need_foot", type = "bool", label = "Papers only on foot at the driver's window", default = true },
   { key = "backup_model", type = "text", label = "Backup vehicle model (part of the file name)", default = "Polizei" },
   { key = "key_panel", type = "text", label = "Key: panel", default = "Ctrl+KeyP" },
@@ -742,6 +744,7 @@ local function stop_car()
     S.status = "Pursuit"
     if not S.priority then set_priority(true) end
     toast("The vehicle " .. S.chase.plate .. " is not stopping! Pursuit started.", "Pursuit", RED)
+    if S.shift then S.shift.pursuits = (S.shift.pursuits or 0) + 1 end
     sound("a1.wav")
     note("Pursuit: " .. S.chase.plate)
     return
@@ -909,12 +912,89 @@ local function act()
 end
 
 -------------------------------------------------------------------------------------------
+-- the shift report
+
+local REPORT = "rapport"
+local function shift_report(sh)
+  local mins = math.floor((S.t - sh.t) / 60 + 0.5)
+  local function diff(k) return (career[k] or 0) - (sh.career[k] or 0) end
+  local rows = {
+    { "Duration", string.format("%d h %02d min", mins // 60, mins % 60) },
+    { "Calls handled", tostring(diff("calls")) },
+    { "Traffic stops", tostring(diff("stops")) },
+    { "Tickets", tostring(diff("fines")) },
+    { "Arrests", tostring(diff("arrests")) },
+    { "Pursuits", tostring(sh.pursuits or 0) },
+    { "Points", "+" .. tostring(diff("points")) },
+    { "Pay", fmt.money(diff("money"), "EUR") },
+  }
+  local r = rank(career.points)
+  local grade = diff("points") >= 60 and "Outstanding shift" or diff("points") >= 25 and "Solid shift" or "Quiet shift"
+  ui.set(REPORT, {
+    anchor = "center", width = 420, accent = BLUE, background = "#05080FF2", grab = true, children = {
+      { type = "row", children = {
+        { type = "icon", name = "shield", color = LIGHT, size = 26 },
+        { type = "text", text = "SHIFT REPORT  ·  " .. settings.callsign, weight = "bold", size = 18, grow = true },
+      } },
+      small((settings.unit or "Emergency Response") .. "  ·  " .. r),
+      { type = "divider" },
+      { type = "table", columns = { "", "" }, rows = rows, widths = { 0.6, 0.4 }, aligns = { "left", "right" }, size = 14 },
+      { type = "box", color = GREEN, children = { { type = "text", text = grade .. ". Thank you for your service.", weight = "bold" } } },
+      { type = "button", id = "report_close", text = "Close report", icon = "check" },
+    },
+  })
+end
+
+-------------------------------------------------------------------------------------------
+-- other units: patrol cars about town and their radio traffic
+
+local RADIO_LINES = {
+  "on scene, minor collision, no injuries", "traffic stop completed, driver warned",
+  "available again", "en route to a noise complaint", "speed check finished, two tickets",
+  "returning to the station", "requesting a tow truck", "suspect detained, transporting",
+  "patrolling the town centre", "one in custody, back in twenty",
+}
+local patrols = {}
+local next_radio = 60
+
+local function units_tick()
+  if not settings.other_units or not S.duty then return end
+  -- the radio
+  if S.t > next_radio then
+    next_radio = S.t + 70 + math.random() * 110
+    local who = string.format("17-%02d", math.random(2, 39))
+    if who ~= settings.callsign then
+      toast(RADIO_LINES[math.random(#RADIO_LINES)], "Radio  ·  " .. who, "#1C2B4B")
+    end
+  end
+  -- up to two patrol cars near the player
+  local x, y, z = me()
+  if not x then return end
+  for i = #patrols, 1, -1 do
+    local car = omsi.traffic.get(patrols[i])
+    if not car or dist(x, y, car.x, car.y) > 1500 then
+      if car then omsi.traffic.remove(patrols[i]) end
+      table.remove(patrols, i)
+    end
+  end
+  if #patrols < 2 and math.random() < 0.02 then
+    local a = math.random() * math.pi * 2
+    local r = 250 + math.random() * 250
+    local id = omsi.traffic.spawn({ x = x + math.sin(a) * r, y = y + math.cos(a) * r, z = z }, { model = settings.backup_model, speed = 40 })
+    if id then patrols[#patrols + 1] = id end
+  end
+end
+
+-------------------------------------------------------------------------------------------
 -- duty
 
 local function set_duty(on)
   S.duty = on
   if on then
     S.status = "Available"
+    S.shift = { t = S.t, career = { calls = career.calls, stops = career.stops, fines = career.fines,
+      arrests = career.arrests, points = career.points, money = career.money }, pursuits = 0 }
+    ui.remove(REPORT)
     career.shifts = career.shifts + 1
     save()
     schedule_next()
@@ -932,6 +1012,9 @@ local function set_duty(on)
     S.status = "Off duty"
     S.next_call = nil
     toast(settings.callsign .. " is off duty.", "Dispatch")
+    for _, id in ipairs(patrols) do omsi.traffic.remove(id) end
+    patrols = {}
+    if S.shift then shift_report(S.shift); S.shift = nil end
     note("Off duty")
   end
 end
@@ -946,7 +1029,6 @@ local function btn(id, text, icon, color, key)
   return { type = "button", id = id, text = key and (text .. "  (" .. keyname(key) .. ")") or text, icon = icon, color = color }
 end
 
-local function small(text, color) return { type = "text", text = text, size = 12, color = color or GREY } end
 
 local function panel()
   if not S.shown then ui.remove(PANEL); return end
@@ -1173,6 +1255,7 @@ local function hud()
 end
 
 omsi.on("ui_click", function(p, el)
+  if p == REPORT and el == "report_close" then ui.remove(REPORT); return end
   if p ~= PANEL or not el then return end
   if el == "duty" then set_duty(not S.duty)
   elseif el == "accept" then accept()
@@ -1275,6 +1358,7 @@ local function tick()
   backup_tick()
   chase_tick()
   services_tick()
+  units_tick()
   -- the navigator's route: to the suspect, to the call, or none
   if S.chase then
     local car = omsi.traffic.get(S.chase.id)

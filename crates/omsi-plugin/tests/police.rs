@@ -101,6 +101,13 @@ fn the_police_mod_goes_on_duty_takes_a_call_and_stops_a_car() {
         p.frame(&mut g);
     }
     no_errors(&g);
+    // the shift report, and closing it
+    let ids: Vec<String> = p.ui.borrow().panels().iter().map(|e| e.id.clone()).collect();
+    assert!(ids.iter().any(|i| i == "rapport"), "no shift report: {ids:?}");
+    p.ui.borrow_mut().click(owner, "rapport", Some("report_close"));
+    p.frame(&mut g);
+    let ids: Vec<String> = p.ui.borrow().panels().iter().map(|e| e.id.clone()).collect();
+    assert!(!ids.iter().any(|i| i == "rapport"), "report still open");
     p.finalize();
 }
 
