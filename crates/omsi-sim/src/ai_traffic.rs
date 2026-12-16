@@ -27,6 +27,7 @@ pub mod emergency;
 mod emergency_tests;
 pub mod fixed_step;
 pub mod foot_grid;
+pub mod goal;
 pub mod horn;
 #[cfg(test)]
 mod junction_tests;

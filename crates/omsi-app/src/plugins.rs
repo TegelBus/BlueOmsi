@@ -1107,6 +1107,21 @@ impl PluginIo for Io<'_> {
             .and_then(|a| a.session.traffic.as_mut())
             .is_some_and(|t| t.release_stop(id))
     }
+    fn traffic_drive_to(&mut self, id: u64, pos: [f64; 3]) -> bool {
+        self.app_mut()
+            .and_then(|a| a.session.traffic.as_mut())
+            .is_some_and(|t| t.drive_to(id, pos))
+    }
+    fn traffic_flee(&mut self, id: u64, pos: [f64; 3]) -> bool {
+        self.app_mut()
+            .and_then(|a| a.session.traffic.as_mut())
+            .is_some_and(|t| t.flee_from(id, pos))
+    }
+    fn traffic_clear_goal(&mut self, id: u64) -> bool {
+        self.app_mut()
+            .and_then(|a| a.session.traffic.as_mut())
+            .is_some_and(|t| t.clear_goal(id))
+    }
     fn traffic_set_priority(&mut self, on: bool) -> bool {
         crate::traffic::PLUGIN_PRIORITY.store(on, std::sync::atomic::Ordering::Relaxed);
         true

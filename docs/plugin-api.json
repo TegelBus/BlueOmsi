@@ -4805,6 +4805,22 @@
       "permission": "traffic_write"
     },
     {
+      "name": "traffic.clear_goal",
+      "group": "traffic",
+      "since": "0.2.22",
+      "doc": "AI car `id` drives as the traffic does again, after `traffic.drive_to` or `traffic.flee`.",
+      "params": [
+        {
+          "name": "id",
+          "type": "integer",
+          "optional": false
+        }
+      ],
+      "returns": "boolean",
+      "multi": false,
+      "permission": "traffic_write"
+    },
+    {
       "name": "traffic.counts",
       "group": "traffic",
       "since": "0.2.22",
@@ -4823,6 +4839,48 @@
       "returns": "cars, share",
       "multi": true,
       "permission": null
+    },
+    {
+      "name": "traffic.drive_to",
+      "group": "traffic",
+      "since": "0.2.22",
+      "doc": "AI car `id` drives to `at` `{x, y, z}` as an emergency vehicle: at every fork it takes the way with the least distance left, over the limit, with the traffic making way. Call it again when the place moves (a backup unit coming to the player); `traffic.clear_goal(id)` ends it.",
+      "params": [
+        {
+          "name": "id",
+          "type": "integer",
+          "optional": false
+        },
+        {
+          "name": "at",
+          "type": "table",
+          "optional": false
+        }
+      ],
+      "returns": "boolean",
+      "multi": false,
+      "permission": "traffic_write"
+    },
+    {
+      "name": "traffic.flee",
+      "group": "traffic",
+      "since": "0.2.22",
+      "doc": "AI car `id` flees from `from` `{x, y, z}` as an emergency vehicle: at every fork it takes the way that leads furthest away, and a police stop (`traffic.pull_over`) no longer holds it. Call it again as the pursuer moves; `traffic.clear_goal(id)` ends the chase.",
+      "params": [
+        {
+          "name": "id",
+          "type": "integer",
+          "optional": false
+        },
+        {
+          "name": "from",
+          "type": "table",
+          "optional": false
+        }
+      ],
+      "returns": "boolean",
+      "multi": false,
+      "permission": "traffic_write"
     },
     {
       "name": "traffic.get",

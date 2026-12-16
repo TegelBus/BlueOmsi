@@ -375,6 +375,60 @@ pub static FNS: &[ApiFn] = &[
         }
     ),
     def!(
+        "traffic.drive_to",
+        "traffic",
+        [p("id", "integer"), p("at", "table")],
+        "boolean",
+        "AI car `id` drives to `at` `{x, y, z}` as an emergency vehicle: at every fork it takes the way with the least distance left, over the limit, with the traffic making way. Call it again when the place moves (a backup unit coming to the player); `traffic.clear_goal(id)` ends it.",
+        NEW,
+        TrafficWrite,
+        false,
+        |c, a| {
+            let id = a.int(0)? as u64;
+            let at = a.get(1);
+            let n = |i: usize, k: &str| at.items().get(i).or_else(|| at.get(k)).and_then(Value::as_f64);
+            let (Some(x), Some(y)) = (n(0, "x"), n(1, "y")) else {
+                return Err(ApiError("omsi.traffic.drive_to: at is {x, y, z}".into()));
+            };
+            let z = n(2, "z").unwrap_or(0.0);
+            Ok::<_, ApiError>(c.io().traffic_drive_to(id, [x, y, z]))
+        }
+    ),
+    def!(
+        "traffic.flee",
+        "traffic",
+        [p("id", "integer"), p("from", "table")],
+        "boolean",
+        "AI car `id` flees from `from` `{x, y, z}` as an emergency vehicle: at every fork it takes the way that leads furthest away, and a police stop (`traffic.pull_over`) no longer holds it. Call it again as the pursuer moves; `traffic.clear_goal(id)` ends the chase.",
+        NEW,
+        TrafficWrite,
+        false,
+        |c, a| {
+            let id = a.int(0)? as u64;
+            let at = a.get(1);
+            let n = |i: usize, k: &str| at.items().get(i).or_else(|| at.get(k)).and_then(Value::as_f64);
+            let (Some(x), Some(y)) = (n(0, "x"), n(1, "y")) else {
+                return Err(ApiError("omsi.traffic.flee: from is {x, y, z}".into()));
+            };
+            let z = n(2, "z").unwrap_or(0.0);
+            Ok::<_, ApiError>(c.io().traffic_flee(id, [x, y, z]))
+        }
+    ),
+    def!(
+        "traffic.clear_goal",
+        "traffic",
+        [p("id", "integer")],
+        "boolean",
+        "AI car `id` drives as the traffic does again, after `traffic.drive_to` or `traffic.flee`.",
+        NEW,
+        TrafficWrite,
+        false,
+        |c, a| {
+            let id = a.int(0)? as u64;
+            Ok::<_, ApiError>(c.io().traffic_clear_goal(id))
+        }
+    ),
+    def!(
         "traffic.set_priority",
         "traffic",
         [p("on", "bool")],

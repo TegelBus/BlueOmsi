@@ -14,6 +14,16 @@ const JOINT_BLEND: f32 = 6.0;
 /// Seconds of signalling before a lane change begins to move sideways.
 pub const SIGNAL_BEFORE_CHANGE: f32 = 1.2;
 
+/// A destination for a car (`ai_traffic::goal`): the lanes' remaining distances to a place,
+/// or a place to get away from.
+#[derive(Debug, Clone)]
+pub enum Goal {
+    /// Per lane, how far it is from the lane's start to the place (f32::INFINITY: no way).
+    To { cost: Vec<f32> },
+    /// Get away from this point.
+    Flee { from: DVec2 },
+}
+
 /// One AI vehicle moving on the network: where it is along its lanes and which way it is
 /// going. The body that follows this way is `ai_motion::AiBody`.
 #[derive(Debug, Clone)]
@@ -130,6 +140,11 @@ pub struct AiState {
     /// limit (`EMERGENCY_LIMIT_FACTOR`, at most `EMERGENCY_LIMIT_PLUS` km/h more), within its
     /// own top speed.
     pub priority_drive: bool,
+    /// Driven as an emergency vehicle whatever its script says (a plugin's backup unit or a
+    /// car fleeing from the police): `ai_traffic::emergency::active`.
+    pub forced_priority: bool,
+    /// Where the car is headed instead of where the road takes it (`ai_traffic::goal`).
+    pub goal: Option<std::sync::Arc<Goal>>,
     /// At most this speed for now (m/s): rolling aside at walking pace for an emergency
     /// vehicle, or one crossing against a red light on the junction kept for it.
     pub speed_cap: Option<f32>,
@@ -445,6 +460,8 @@ impl AiState {
             body: BodyLink::default(),
             nudge_ramp: (0.0, 0.0, 0.0, 1.0),
             priority_drive: false,
+            forced_priority: false,
+            goal: None,
             speed_cap: None,
             rail_power: None,
             bend: BendCache::default(),
@@ -591,6 +608,13 @@ impl AiState {
         }
         if matches!(veh_type, 0 | 1 | 3) && l.kind == LaneKind::Street {
             choices = super::detour::not_detours(net, choices, veh_type); // (past a bus bay, #4632)
+        }
+        if choices.len() > 1 {
+            if let Some(goal) = self.goal.clone() {
+                if let Some(n) = goal_choice(net, &goal, &choices) {
+                    return Some(n);
+                }
+            }
         }
         if choices.is_empty() {
             None
@@ -1485,3 +1509,32 @@ pub(crate) fn power_limited(a: f32, power: Option<f32>, v: f32) -> f32 {
 
 #[cfg(test)]
 mod power_tests;
+
+
+/// The way on that serves a car's goal best: the least distance left to its place, or the
+/// most room from what it flees (looking one lane further). None when no way leads there.
+fn goal_choice(net: &Network, goal: &Goal, choices: &[usize]) -> Option<usize> {
+    match goal {
+        Goal::To { cost } => {
+            let mut best: Option<(usize, f32)> = None;
+            for &n in choices {
+                let c = cost.get(n).copied().unwrap_or(f32::INFINITY);
+                if c.is_finite() && best.is_none_or(|(_, b)| c < b) {
+                    best = Some((n, c));
+                }
+            }
+            best.map(|(n, _)| n)
+        }
+        Goal::Flee { from } => {
+            let away = |l: usize| (net.lanes[l].end().truncate() - *from).length();
+            let mut best: Option<(usize, f64)> = None;
+            for &n in choices {
+                let further = net.lanes[n].next.iter().map(|&m| away(m)).fold(away(n), f64::max);
+                if best.is_none_or(|(_, b)| further > b) {
+                    best = Some((n, further));
+                }
+            }
+            best.map(|(n, _)| n)
+        }
+    }
+}

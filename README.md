@@ -8,7 +8,8 @@ It is **not** an official openOMSI release and is not endorsed by the openOMSI p
 ## What BlueOmsi adds
 
 * **Engine:** `traffic.pull_over(id)`, `traffic.release(id)`, `traffic.stop_state(id)` and
-  `traffic.set_priority(on)` for plugins: an AI car brakes to a stop, puts its hazards on and stands until released
+  `traffic.set_priority(on)`, `traffic.drive_to(id, at)`, `traffic.flee(id, from)` and
+  `traffic.clear_goal(id)` for plugins (cars that route to a place or flee from one): an AI car brakes to a stop, puts its hazards on and stands until released
   (`crates/omsi-sim/src/ai_traffic/double_park.rs`).
 * **The police mod** (`plugins/police`): go on duty, take calls from the control room,
   stop and check cars, measure speeds, hand out fines and make arrests. Calls put cars,
@@ -26,7 +27,7 @@ whose script sets `TrafficPriority` above 0.5 gets a corridor.
 | Ctrl+P | the control-room panel on / off (it takes clicks as it is) |
 | Ctrl+A | accept the call offered |
 | Ctrl+Y | priority: the traffic makes way as for lights and siren |
-| Ctrl+B | backup: a second unit comes and stands by you |
+| Ctrl+B | backup: a second unit routes to you with lights and siren and stands by you |
 | Ctrl+S | stop the car ahead of you |
 | Ctrl+K | check: the plate from the car, licence and breath test at the window on foot, question a person, take a statement |
 | Ctrl+L | laser: the speed of the car ahead |
@@ -35,7 +36,8 @@ whose script sets `TrafficPriority` above 0.5 gets a corridor.
 On foot (step out of the car): walk to the driver's window for the licence and breath test,
 to the cars of an accident for statements, to the person of a disturbance or a suspicious
 situation to identify and search them. Points for calls, stops, fines and arrests bring
-ranks from Cadet to Chief Inspector. A marker on the screen shows where to go.
+ranks from Cadet to Chief Inspector. Now and then a driver does not stop: a pursuit, ended by
+boxing the car in (stay close while it slows down). A marker on the screen shows where to go.
 
 Plugins are off on a fresh install: in the launcher, **Settings → General**, switch off
 **Disable plugins**.

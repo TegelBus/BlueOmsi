@@ -96,6 +96,21 @@ impl Traffic {
         self.sim.order_stop(id)
     }
 
+    /// Car `id` drives to `pos` with priority (`TrafficSim::drive_to`).
+    pub fn drive_to(&mut self, id: u64, pos: [f64; 3]) -> bool {
+        self.sim.drive_to(id, glam::DVec3::from_array(pos))
+    }
+
+    /// Car `id` flees from `pos` with priority.
+    pub fn flee_from(&mut self, id: u64, pos: [f64; 3]) -> bool {
+        self.sim.flee_from(id, glam::DVec3::from_array(pos))
+    }
+
+    /// Car `id` drives as the traffic does again.
+    pub fn clear_goal(&mut self, id: u64) -> bool {
+        self.sim.clear_goal(id)
+    }
+
     /// Let a car stopped on a police order drive on.
     pub fn release_stop(&mut self, id: u64) -> bool {
         self.sim.release_stop(id)

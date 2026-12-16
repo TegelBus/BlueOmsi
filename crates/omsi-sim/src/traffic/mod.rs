@@ -28,6 +28,7 @@ pub mod way;
 #[cfg(test)]
 use ai_state::smooth01;
 pub use ai_state::{
+    Goal,
     AiState, BODY_MAX_LEAD, BODY_SLACK, BodyLink, EMERGENCY_LIMIT_FACTOR, EMERGENCY_LIMIT_PLUS,
     Envelope, JERK, LaneChange, Lead, MAX_BRAKE, ORDINARY_BRAKE, SIGNAL_BEFORE_CHANGE,
     STOP_LINE_GAP, arrival_time, ramp_progress_for,

@@ -35,6 +35,7 @@ local settings = omsi.plugin.settings({
   { key = "markers", type = "bool", label = "Light column over the call", default = true },
   { key = "hud", type = "bool", label = "On-screen marker", default = true },
   { key = "sounds", type = "bool", label = "Radio sounds", default = true },
+  { key = "pursuits", type = "bool", label = "Pursuits (drivers who flee)", default = true },
   { key = "need_foot", type = "bool", label = "Papers only on foot at the driver's window", default = true },
   { key = "backup_model", type = "text", label = "Backup vehicle model (part of the file name)", default = "Polizei" },
   { key = "key_panel", type = "text", label = "Key: panel", default = "Ctrl+KeyP" },
@@ -50,6 +51,7 @@ local settings = omsi.plugin.settings({
 
 local HAS_STOP = omsi.traffic.pull_over ~= nil
 local HAS_PRIORITY = omsi.traffic.set_priority ~= nil
+local HAS_GOALS = omsi.traffic.drive_to ~= nil and omsi.traffic.flee ~= nil
 
 -------------------------------------------------------------------------------------------
 -- state and career
@@ -64,6 +66,7 @@ local S = {
   laser = nil,             -- the last laser reading
   priority = false,        -- the plugin's request for way (Ctrl+Y)
   backup = nil,            -- the backup unit: {id, arrived}
+  chase = nil,             -- a car fleeing from a stop: {id, plate, close, far, ...}
   log = {},
   next_call = nil,
   t = 0,
@@ -261,8 +264,15 @@ local function backup_tick()
   local car = omsi.traffic.get(b.id)
   if not car then S.backup = nil; note("Backup out of range"); return end
   local d = dist_to(car.x, car.y)
+  -- it drives to the player (again every two seconds: the player moves)
+  if not b.arrived and HAS_GOALS and S.t - (b.routed or -10) > 2 then
+    local x, y, z = me()
+    if x then omsi.traffic.drive_to(b.id, { x = x, y = y, z = z }) end
+    b.routed = S.t
+  end
   if not b.arrived and d and d < 35 then
     b.arrived = true
+    if HAS_GOALS then omsi.traffic.clear_goal(b.id) end
     if HAS_STOP then omsi.traffic.pull_over(b.id) end
     props.blue("backup_l", car.x, car.y, 1.9)
     toast("Backup is on scene.", "Backup", LIGHT)
@@ -572,6 +582,7 @@ end
 
 local function stop_car()
   if not omsi.has_vehicle() then toast("Get in your vehicle first.", "Traffic stop"); return end
+  if S.chase then toast("Box the suspect in: stay close while it slows down.", "Pursuit"); return end
   if S.stop then toast("You have already stopped a vehicle. " .. keyname(settings.key_release) .. " lets it go.", "Traffic stop"); return end
   local car = omsi.traffic.ahead(45)
   if not car then toast("No vehicle ahead of you (within 45 m).", "Traffic stop"); return end
@@ -589,6 +600,20 @@ local function stop_car()
     id = car.id, plate = names.plate(), driver = names.person(), model = car.name or "car",
     speed = car.speed, plate_checked = nil, checked = nil, fined = 0, at = S.t,
   }
+  -- now and then the driver does not stop: a pursuit (a stolen car more often than not)
+  local flees = S.call and S.call.target_id == car.id and 0.6 or 0.07
+  if settings.pursuits and HAS_GOALS and not S.chase and math.random() < flees then
+    S.chase = { id = car.id, plate = S.call and S.call.target_id == car.id and S.call.target_plate or S.stop.plate,
+      model = S.stop.model, driver = S.stop.driver, since = S.t, close = 0, far = 0 }
+    S.stop = nil
+    omsi.traffic.flee(car.id, (function() local x, y, z = me(); return { x = x, y = y, z = z } end)())
+    S.status = "Pursuit"
+    if not S.priority then set_priority(true) end
+    toast("The vehicle " .. S.chase.plate .. " is not stopping! Pursuit started.", "Pursuit", RED)
+    sound("a1.wav")
+    note("Pursuit: " .. S.chase.plate)
+    return
+  end
   if S.laser and S.laser.id == car.id then S.stop.measured = S.laser end
   local c = S.call
   if c and c.target_id == car.id then
@@ -602,6 +627,55 @@ local function stop_car()
   note("Traffic stop " .. S.stop.plate)
   toast("Follow me! " .. S.stop.plate .. " (" .. S.stop.model .. ") is pulling over.", "Traffic stop", LIGHT)
   sound("piep.wav")
+end
+
+-- The pursuit: the fleeing car is told every second where the player is. It gives up when
+-- the player keeps close to it while it is slow (boxed in, stuck), and gets away when the
+-- player stays far behind for long.
+local function chase_tick()
+  local ch = S.chase
+  if not ch then return end
+  local car = omsi.traffic.get(ch.id)
+  if not car then
+    S.chase = nil
+    toast("The vehicle " .. ch.plate .. " got away.", "Pursuit")
+    note("Pursuit lost: " .. ch.plate)
+    if S.priority then set_priority(false) end
+    S.status = S.call and "En route" or "Available"
+    return
+  end
+  local x, y, z = me()
+  if x then omsi.traffic.flee(ch.id, { x = x, y = y, z = z }) end
+  local d = dist_to_car(car) or 999
+  if d < 12 and (car.speed or 0) < 12 then ch.close = ch.close + 1 else ch.close = math.max(0, ch.close - 0.5) end
+  if d > 500 then ch.far = ch.far + 1 else ch.far = 0 end
+  if ch.close >= 4 then
+    -- boxed in: the driver gives up
+    omsi.traffic.clear_goal(ch.id)
+    omsi.traffic.pull_over(ch.id)
+    S.chase = nil
+    S.stop = { id = ch.id, plate = ch.plate, driver = ch.driver, model = ch.model, speed = car.speed,
+      plate_checked = nil, checked = nil, fined = 0, at = S.t, fled = true }
+    local c = S.call
+    if c and c.target_id == ch.id then
+      c.caught, c.arrived = true, true
+      S.stop.plate_checked = { apk = true, insured = false, stolen = true, owner = names.person().name }
+      props.clear("call" .. c.no .. "_m")
+    end
+    if S.priority then set_priority(false) end
+    S.status = "Busy"
+    earn(5, 0)
+    toast("The driver of " .. ch.plate .. " gives up. Arrest them.", "Pursuit", GREEN)
+    sound("piep.wav")
+    note("Pursuit ended: " .. ch.plate)
+  elseif ch.far >= 25 then
+    omsi.traffic.clear_goal(ch.id)
+    S.chase = nil
+    toast("You lost sight of " .. ch.plate .. ". Pursuit called off.", "Pursuit")
+    note("Pursuit lost: " .. ch.plate)
+    if S.priority then set_priority(false) end
+    S.status = S.call and "En route" or "Available"
+  end
 end
 
 local function release_car(reason)
@@ -719,6 +793,7 @@ local function set_duty(on)
     if S.call then clear_call(S.call); S.call = nil end
     if S.stop then release_car("end of shift") end
     if S.backup then backup_off("end of shift") end
+    if S.chase then omsi.traffic.clear_goal(S.chase.id); S.chase = nil end
     if S.priority then set_priority(false) end
     S.offer = nil
     S.status = "Off duty"
@@ -732,7 +807,7 @@ end
 -- the panel
 
 local STATUS_COLOR = { ["Available"] = GREEN, ["En route"] = RED, ["On scene"] = LIGHT,
-  ["Busy"] = LIGHT, ["Off duty"] = "#3A4660" }
+  ["Busy"] = LIGHT, ["Off duty"] = "#3A4660", ["Pursuit"] = RED }
 
 local function btn(id, text, icon, color, key)
   return { type = "button", id = id, text = key and (text .. "  (" .. keyname(key) .. ")") or text, icon = icon, color = color }
@@ -839,6 +914,17 @@ local function panel()
       add({ type = "button", id = "drop", text = "Hand back call", icon = "arrow_back" })
     end
 
+    if S.chase then
+      local ch = S.chase
+      local car = omsi.traffic.get(ch.id)
+      local d = car and dist_to_car(car)
+      add({ type = "box", color = RED, children = {
+        { type = "text", text = "PURSUIT  ·  " .. ch.plate, weight = "bold", color = RED },
+        small(ch.model .. (car and string.format("  ·  %d km/h", math.floor((car.speed or 0) + 0.5)) or "")),
+        small(d and ("Distance " .. fmt_dist(d) .. ". Stay close while it slows down to box it in.") or "Out of sight", "#FFFFFF"),
+        { type = "bar", value = math.min(1, ch.close / 4), color = GREEN, height = 4 },
+      } })
+    end
     if S.stop then
       local st = S.stop
       local rows = {
@@ -878,7 +964,7 @@ local function panel()
       if (st.plate_checked and (not pk.apk or not pk.insured)) or (st.checked and k.licence ~= "valid") then
         add(btn("fine_papers", "Ticket for papers", "description"))
       end
-      if pk.stolen or (st.checked and (k.wanted or k.alcohol > 0.5 or k.licence == "revoked")) then
+      if st.fled or pk.stolen or (st.checked and (k.wanted or k.alcohol > 0.5 or k.licence == "revoked")) then
         add(btn("arrest", "Arrest", "warning", RED))
       end
       add(btn("release", "Release", "directions_car", nil, settings.key_release))
@@ -914,7 +1000,10 @@ local function hud()
   if not settings.hud or not S.duty or not omsi.camera or not omsi.camera.project then ui.remove(HUD); return end
   local tx, ty, label
   local c = S.call
-  if S.stop then
+  if S.chase then
+    local car = omsi.traffic.get(S.chase.id)
+    if car then tx, ty, label = car.x, car.y, "Suspect " .. S.chase.plate end
+  elseif S.stop then
     local car = omsi.traffic.get(S.stop.id)
     if car then tx, ty, label = car.x, car.y, S.stop.plate end
   elseif c and c.person and c.arrived and not c.person.identified then
@@ -1028,6 +1117,7 @@ local function tick()
     end
   end
   backup_tick()
+  chase_tick()
 end
 
 omsi.every(1, function()
@@ -1064,6 +1154,7 @@ omsi.on("stop", function()
   if S.call then clear_call(S.call) end
   if S.stop and HAS_STOP then omsi.traffic.release(S.stop.id) end
   if S.backup then backup_off() end
+  if S.chase and HAS_GOALS then omsi.traffic.clear_goal(S.chase.id) end
   if S.priority and HAS_PRIORITY then omsi.traffic.set_priority(false) end
   ui.remove(HUD)
   save()

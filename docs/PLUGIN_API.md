@@ -1697,6 +1697,16 @@ Takes every car not running to a timetable off the road; how many went.
 
 *Since 0.2.22. Permission: `traffic_write`.*
 
+### omsi.traffic.clear_goal
+
+`omsi.traffic.clear_goal(id)` → boolean
+
+AI car `id` drives as the traffic does again, after `traffic.drive_to` or `traffic.flee`.
+
+Parameters: `id` integer.
+
+*Since unreleased. Permission: `traffic_write`.*
+
 ### omsi.traffic.counts
 
 `omsi.traffic.counts()` → driving, buses, asleep, parked
@@ -1712,6 +1722,26 @@ The AI vehicles: driving, timetable buses among them, asleep out of range, parke
 How many cars the traffic keeps around the camera, and the share of them that do not run to a timetable (0 to 1).
 
 *Since 0.2.22.*
+
+### omsi.traffic.drive_to
+
+`omsi.traffic.drive_to(id, at)` → boolean
+
+AI car `id` drives to `at` `{x, y, z}` as an emergency vehicle: at every fork it takes the way with the least distance left, over the limit, with the traffic making way. Call it again when the place moves (a backup unit coming to the player); `traffic.clear_goal(id)` ends it.
+
+Parameters: `id` integer; `at` table.
+
+*Since unreleased. Permission: `traffic_write`.*
+
+### omsi.traffic.flee
+
+`omsi.traffic.flee(id, from)` → boolean
+
+AI car `id` flees from `from` `{x, y, z}` as an emergency vehicle: at every fork it takes the way that leads furthest away, and a police stop (`traffic.pull_over`) no longer holds it. Call it again as the pursuer moves; `traffic.clear_goal(id)` ends the chase.
+
+Parameters: `id` integer; `from` table.
+
+*Since unreleased. Permission: `traffic_write`.*
 
 ### omsi.traffic.get
 

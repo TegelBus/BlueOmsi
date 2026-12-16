@@ -13,6 +13,9 @@ fn load() -> (Plugins, std::path::PathBuf) {
     for f in std::fs::read_dir(from).unwrap().flatten() {
         std::fs::copy(f.path(), d.join("police").join(f.file_name())).unwrap();
     }
+    // (no pursuits: a stop then always stops)
+    std::fs::create_dir_all(d.join("police/data")).unwrap();
+    std::fs::write(d.join("police/data/settings.json"), r#"{"pursuits": false}"#).unwrap();
     let p = Plugins::load(&[d.clone()], &HostConfig::default());
     assert_eq!(p.lua.len(), 1, "police did not load");
     (p, d)
@@ -195,7 +198,7 @@ fn a_near_call_is_staged_and_marked_without_errors() {
     // calls close by (100-200 m), many an hour: the call is staged as soon as it is taken
     std::fs::write(
         d.join("police/data/settings.json"),
-        r#"{"min_dist": 100, "max_dist": 200, "rate": 30}"#,
+        r#"{"min_dist": 100, "max_dist": 200, "rate": 30, "pursuits": false}"#,
     )
     .unwrap();
     let mut p = Plugins::load(&[d], &HostConfig::default());
@@ -221,5 +224,39 @@ fn a_near_call_is_staged_and_marked_without_errors() {
         p.ui.borrow_mut().click(owner, "meldkamer", Some("drop"));
         p.frame(&mut g);
     }
+    no_errors(&g);
+}
+
+#[test]
+fn a_pursuit_starts_and_is_followed_without_errors() {
+    let d = dir("police-chase");
+    let from = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/police"));
+    std::fs::create_dir_all(d.join("police/data")).unwrap();
+    for f in std::fs::read_dir(from).unwrap().flatten() {
+        if f.path().is_file() {
+            std::fs::copy(f.path(), d.join("police").join(f.file_name())).unwrap();
+        }
+    }
+    let mut p = Plugins::load(&[d], &HostConfig::default());
+    let mut g = Game::new();
+    p.frame(&mut g);
+    ctrl(&mut p, &mut g, "KeyD");
+    // stop the car ahead until one driver flees (7 %), letting the others go
+    let mut chased = false;
+    for _ in 0..200 {
+        ctrl(&mut p, &mut g, "KeyS");
+        if toasted(&p, "Pursuit started") {
+            chased = true;
+            break;
+        }
+        ctrl(&mut p, &mut g, "KeyR");
+    }
+    assert!(chased, "no driver fled in 200 stops");
+    assert!(g.log.borrow().iter().all(|l| !l.starts_with("Lua")));
+    for _ in 0..40 {
+        p.frame(&mut g);
+    }
+    no_errors(&g);
+    ctrl(&mut p, &mut g, "KeyD");
     no_errors(&g);
 }

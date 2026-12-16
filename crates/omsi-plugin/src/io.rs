@@ -371,6 +371,18 @@ pub trait PluginIo {
     fn traffic_set_priority(&mut self, _on: bool) -> bool {
         false
     }
+    /// AI car `id` drives to `pos` with priority, choosing its way there.
+    fn traffic_drive_to(&mut self, _id: u64, _pos: [f64; 3]) -> bool {
+        false
+    }
+    /// AI car `id` flees from `pos` with priority (call again as `pos` moves).
+    fn traffic_flee(&mut self, _id: u64, _pos: [f64; 3]) -> bool {
+        false
+    }
+    /// AI car `id` drives as the traffic does again.
+    fn traffic_clear_goal(&mut self, _id: u64) -> bool {
+        false
+    }
     /// Put an extra AI bus on trip `trip` (from 1 in the tour's order) of `line`/`tour` at
     /// the trip's beginning, using the tour's vehicle from the ailists: its id, or why it
     /// could not be put on the road.
