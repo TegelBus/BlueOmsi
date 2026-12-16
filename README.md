@@ -5,16 +5,12 @@ that adds police and emergency-service gameplay: a control room with calls at re
 traffic stops, a speed laser, accidents, breakdowns and roadworks on the road.
 It is **not** an official openOMSI release and is not endorsed by the openOMSI project.
 
-BlueOmsi is een onafhankelijke fork van openOMSI met politie- en hulpdienstgameplay:
-een meldkamer met meldingen op echte straten, staandehoudingen, een lasergun, ongevallen,
-pech en wegwerkzaamheden. Het is géén officiële openOMSI-versie.
-
 ## What BlueOmsi adds
 
 * **Engine:** `traffic.pull_over(id)`, `traffic.release(id)`, `traffic.stop_state(id)` and
   `traffic.set_priority(on)` for plugins: an AI car brakes to a stop, puts its hazards on and stands until released
   (`crates/omsi-sim/src/ai_traffic/double_park.rs`).
-* **The police mod** (`plugins/politie`): go on duty, take calls from the control room,
+* **The police mod** (`plugins/police`): go on duty, take calls from the control room,
   stop and check cars, measure speeds, hand out fines and make arrests. Calls put cars,
   warning triangles, pylons and flashing blue lights on the road.
 * Its own name, logo, launcher identity and update channel (signed with BlueOmsi's own key).
@@ -39,7 +35,7 @@ whose script sets `TrafficPriority` above 0.5 gets a corridor.
 On foot (step out of the car): walk to the driver's window for the licence and breath test,
 to the cars of an accident for statements, to the person of a disturbance or a suspicious
 situation to identify and search them. Points for calls, stops, fines and arrests bring
-ranks from Aspirant to Hoofdinspecteur. A marker on the screen shows where to go.
+ranks from Cadet to Chief Inspector. A marker on the screen shows where to go.
 
 Plugins are off on a fresh install: in the launcher, **Settings → General**, switch off
 **Disable plugins**.

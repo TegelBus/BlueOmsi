@@ -1,4 +1,4 @@
-//! The police mod (plugins/politie) runs against the fake game: on duty, a call offered and
+//! The police mod (plugins/police) runs against the fake game: on duty, a call offered and
 //! taken, a car stopped, checked and let go, a laser reading, off duty - with no errors.
 mod common;
 
@@ -7,14 +7,14 @@ use omsi_plugin::{HostConfig, Plugins};
 use std::path::Path;
 
 fn load() -> (Plugins, std::path::PathBuf) {
-    let d = dir("politie");
-    let from = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/politie"));
-    std::fs::create_dir_all(d.join("politie")).unwrap();
+    let d = dir("police");
+    let from = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/police"));
+    std::fs::create_dir_all(d.join("police")).unwrap();
     for f in std::fs::read_dir(from).unwrap().flatten() {
-        std::fs::copy(f.path(), d.join("politie").join(f.file_name())).unwrap();
+        std::fs::copy(f.path(), d.join("police").join(f.file_name())).unwrap();
     }
     let p = Plugins::load(&[d.clone()], &HostConfig::default());
-    assert_eq!(p.lua.len(), 1, "politie did not load");
+    assert_eq!(p.lua.len(), 1, "police did not load");
     (p, d)
 }
 
@@ -22,7 +22,7 @@ fn no_errors(g: &Game) {
     let errors: Vec<&String> = g
         .messages
         .iter()
-        .filter(|m| m.starts_with("Lua plugin") || m.starts_with("Politie"))
+        .filter(|m| m.starts_with("Lua plugin") || m.starts_with("Police"))
         .collect();
     assert!(errors.is_empty(), "{errors:?}");
 }
@@ -56,13 +56,13 @@ fn the_police_mod_goes_on_duty_takes_a_call_and_stops_a_car() {
 
     // on duty
     ctrl(&mut p, &mut g, "KeyD");
-    assert!(toasted(&p, "in dienst"), "no duty toast");
+    assert!(toasted(&p, "on duty"), "no duty toast");
 
     // a call comes within the half hour (the wait is capped at 1800 s; a frame is 0.5 s)
     let mut offered = false;
     for _ in 0..3700 {
         p.frame(&mut g);
-        if toasted(&p, "Melding") {
+        if toasted(&p, "Call ") {
             offered = true;
             break;
         }
@@ -72,11 +72,11 @@ fn the_police_mod_goes_on_duty_takes_a_call_and_stops_a_car() {
     p.ui.borrow_mut().click(owner, "meldkamer", Some("accept"));
     p.frame(&mut g);
     p.frame(&mut g);
-    assert!(toasted(&p, "rijdt aan"), "not taken");
+    assert!(toasted(&p, "responding to"), "not taken");
 
     // the car ahead (id 7, 30 m in front) is stopped, checked and let go
     ctrl(&mut p, &mut g, "KeyL");
-    assert!(toasted(&p, "km/h gemeten"), "no laser reading");
+    assert!(toasted(&p, "km/h measured"), "no laser reading");
     ctrl(&mut p, &mut g, "KeyS");
     assert!(
         g.log.borrow().iter().any(|l| l == "pull_over 7"),
@@ -93,7 +93,7 @@ fn the_police_mod_goes_on_duty_takes_a_call_and_stops_a_car() {
     p.ui.borrow_mut().click(owner, "meldkamer", Some("drop"));
     p.frame(&mut g);
     ctrl(&mut p, &mut g, "KeyD");
-    assert!(toasted(&p, "uit dienst"));
+    assert!(toasted(&p, "off duty"));
     for _ in 0..4 {
         p.frame(&mut g);
     }
@@ -104,7 +104,7 @@ fn the_police_mod_goes_on_duty_takes_a_call_and_stops_a_car() {
 #[test]
 fn the_police_mods_props_draw_without_errors() {
     let d = dir("politie-props");
-    let from = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/politie"));
+    let from = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/police"));
     std::fs::create_dir_all(d.join("propstest")).unwrap();
     std::fs::copy(from.join("props.lua"), d.join("propstest/props.lua")).unwrap();
     std::fs::write(
@@ -152,7 +152,7 @@ fn the_police_mod_on_foot_with_priority_and_backup() {
     p.frame(&mut g);
     p.ui.borrow_mut().click(owner, "meldkamer", Some("backup"));
     p.frame(&mut g);
-    assert!(toasted(&p, "geen eenheid"), "backup without a car");
+    assert!(toasted(&p, "No unit"), "backup without a car");
     // out of the vehicle: on foot, the panel and the keys still work
     g.vehicle = false;
     g.view = "ego".into();
@@ -161,12 +161,12 @@ fn the_police_mod_on_foot_with_priority_and_backup() {
     }
     ctrl(&mut p, &mut g, "KeyK");
     ctrl(&mut p, &mut g, "KeyS");
-    assert!(toasted(&p, "Stap eerst in"), "a stop needs the vehicle");
+    assert!(toasted(&p, "Get in your vehicle"), "a stop needs the vehicle");
     // a call comes and is taken on foot
     let mut offered = false;
     for _ in 0..3700 {
         p.frame(&mut g);
-        if toasted(&p, "Melding 10") {
+        if toasted(&p, "Call 10") {
             offered = true;
             break;
         }
@@ -185,16 +185,16 @@ fn the_police_mod_on_foot_with_priority_and_backup() {
 #[test]
 fn a_near_call_is_staged_and_marked_without_errors() {
     let d = dir("politie-near");
-    let from = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/politie"));
-    std::fs::create_dir_all(d.join("politie/data")).unwrap();
+    let from = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/police"));
+    std::fs::create_dir_all(d.join("police/data")).unwrap();
     for f in std::fs::read_dir(from).unwrap().flatten() {
         if f.path().is_file() {
-            std::fs::copy(f.path(), d.join("politie").join(f.file_name())).unwrap();
+            std::fs::copy(f.path(), d.join("police").join(f.file_name())).unwrap();
         }
     }
     // calls close by (100-200 m), many an hour: the call is staged as soon as it is taken
     std::fs::write(
-        d.join("politie/data/settings.json"),
+        d.join("police/data/settings.json"),
         r#"{"min_dist": 100, "max_dist": 200, "rate": 30}"#,
     )
     .unwrap();
@@ -206,7 +206,7 @@ fn a_near_call_is_staged_and_marked_without_errors() {
         let mut offered = false;
         for _ in 0..3700 {
             p.frame(&mut g);
-            if p.ui.borrow().toasts().iter().any(|t| t.title.as_deref().is_some_and(|s| s.starts_with("Melding 10")) && !t.text.contains("afgesloten")) {
+            if p.ui.borrow().toasts().iter().any(|t| t.title.as_deref().is_some_and(|s| s.starts_with("Call 10")) && !t.text.contains("closed")) {
                 offered = true;
                 break;
             }

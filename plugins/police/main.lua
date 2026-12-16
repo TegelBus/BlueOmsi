@@ -27,26 +27,26 @@ local GREEN = "#2E9E6A"
 local GREY = "#7F8EAB"
 
 local settings = omsi.plugin.settings({
-  { key = "callsign", type = "text", label = "Roepnummer", default = "17-01" },
-  { key = "rate", type = "number", label = "Meldingen per uur (gemiddeld)", default = 6, min = 1, max = 30, step = 1 },
-  { key = "min_dist", type = "number", label = "Meldingen vanaf (m)", default = 400, min = 100, max = 2000, step = 50 },
-  { key = "max_dist", type = "number", label = "Meldingen tot (m)", default = 1600, min = 300, max = 4000, step = 100 },
-  { key = "auto_status", type = "bool", label = "Status automatisch (aanrijdend / ter plaatse)", default = true },
-  { key = "markers", type = "bool", label = "Lichtzuil boven de melding", default = true },
-  { key = "hud", type = "bool", label = "Wijzer op het scherm", default = true },
-  { key = "sounds", type = "bool", label = "Portofoongeluiden", default = true },
-  { key = "need_foot", type = "bool", label = "Papieren alleen te voet bij de bestuurder", default = true },
-  { key = "backup_model", type = "text", label = "Model voor assistentie (deel van de bestandsnaam)", default = "Polizei" },
-  { key = "key_panel", type = "text", label = "Toets: paneel", default = "Ctrl+KeyP" },
-  { key = "key_duty", type = "text", label = "Toets: dienst", default = "Ctrl+KeyD" },
-  { key = "key_accept", type = "text", label = "Toets: melding aannemen", default = "Ctrl+KeyA" },
-  { key = "key_stop", type = "text", label = "Toets: auto stoppen", default = "Ctrl+KeyS" },
-  { key = "key_laser", type = "text", label = "Toets: lasergun", default = "Ctrl+KeyL" },
-  { key = "key_release", type = "text", label = "Toets: auto laten gaan", default = "Ctrl+KeyR" },
-  { key = "key_check", type = "text", label = "Toets: controleren / aanspreken", default = "Ctrl+KeyK" },
-  { key = "key_priority", type = "text", label = "Toets: voorrang (zwaailicht en sirene)", default = "Ctrl+KeyY" },
-  { key = "key_backup", type = "text", label = "Toets: assistentie", default = "Ctrl+KeyB" },
-}, "Politie")
+  { key = "callsign", type = "text", label = "Callsign", default = "17-01" },
+  { key = "rate", type = "number", label = "Calls per hour (average)", default = 6, min = 1, max = 30, step = 1 },
+  { key = "min_dist", type = "number", label = "Calls from (m)", default = 400, min = 100, max = 2000, step = 50 },
+  { key = "max_dist", type = "number", label = "Calls up to (m)", default = 1600, min = 300, max = 4000, step = 100 },
+  { key = "auto_status", type = "bool", label = "Automatic status (en route / on scene)", default = true },
+  { key = "markers", type = "bool", label = "Light column over the call", default = true },
+  { key = "hud", type = "bool", label = "On-screen marker", default = true },
+  { key = "sounds", type = "bool", label = "Radio sounds", default = true },
+  { key = "need_foot", type = "bool", label = "Papers only on foot at the driver's window", default = true },
+  { key = "backup_model", type = "text", label = "Backup vehicle model (part of the file name)", default = "Polizei" },
+  { key = "key_panel", type = "text", label = "Key: panel", default = "Ctrl+KeyP" },
+  { key = "key_duty", type = "text", label = "Key: duty", default = "Ctrl+KeyD" },
+  { key = "key_accept", type = "text", label = "Key: accept call", default = "Ctrl+KeyA" },
+  { key = "key_stop", type = "text", label = "Key: stop vehicle", default = "Ctrl+KeyS" },
+  { key = "key_laser", type = "text", label = "Key: speed gun", default = "Ctrl+KeyL" },
+  { key = "key_release", type = "text", label = "Key: release vehicle", default = "Ctrl+KeyR" },
+  { key = "key_check", type = "text", label = "Key: check / talk", default = "Ctrl+KeyK" },
+  { key = "key_priority", type = "text", label = "Key: priority (lights and siren)", default = "Ctrl+KeyY" },
+  { key = "key_backup", type = "text", label = "Key: backup", default = "Ctrl+KeyB" },
+}, "Police")
 
 local HAS_STOP = omsi.traffic.pull_over ~= nil
 local HAS_PRIORITY = omsi.traffic.set_priority ~= nil
@@ -56,7 +56,7 @@ local HAS_PRIORITY = omsi.traffic.set_priority ~= nil
 
 local S = {
   duty = false,
-  status = "Uit dienst",   -- Beschikbaar, Aanrijdend, Ter plaatse, Bezet, Uit dienst
+  status = "Off duty",   -- Beschikbaar, Aanrijdend, Ter plaatse, Bezet, Uit dienst
   shown = true,
   offer = nil,             -- a call offered, not yet taken
   call = nil,              -- the call being handled
@@ -75,8 +75,8 @@ end
 local function save() omsi.storage.set("career", career) end
 
 local RANKS = {
-  { 0, "Aspirant" }, { 50, "Surveillant" }, { 150, "Agent" }, { 350, "Hoofdagent" },
-  { 700, "Brigadier" }, { 1200, "Inspecteur" }, { 2000, "Hoofdinspecteur" },
+  { 0, "Cadet" }, { 50, "Probationary Officer" }, { 150, "Officer" }, { 350, "Senior Officer" },
+  { 700, "Sergeant" }, { 1200, "Inspector" }, { 2000, "Chief Inspector" },
 }
 local function rank(points)
   local r, nxt = RANKS[1][2], nil
@@ -101,7 +101,7 @@ local function note(text)
 end
 
 local function toast(text, title, color)
-  ui.toast(text, { title = title or "Meldkamer", icon = "emergency_home", color = color or BLUE, seconds = 7 })
+  ui.toast(text, { title = title or "Dispatch", icon = "emergency_home", color = color or BLUE, seconds = 7 })
 end
 
 local function earn(points, money)
@@ -110,9 +110,9 @@ local function earn(points, money)
   career.money = career.money + (money or 0)
   local after = rank(career.points)
   if after ~= before then
-    toast("Gefeliciteerd! Je bent bevorderd tot " .. after .. ".", "Bevordering", GREEN)
-    sound("meldkamer.wav")
-    note("Bevorderd tot " .. after)
+    toast("Congratulations! You have been promoted to " .. after .. ".", "Promotion", GREEN)
+    sound("dispatch.wav")
+    note("Promoted to " .. after)
   end
   save()
 end
@@ -180,10 +180,10 @@ local function direction(px, py)
   local b = math.deg(math.atan(px - x, py - y))
   local rel = (b - h + 540) % 360 - 180
   local where
-  if math.abs(rel) < 20 then where = "recht vooruit"
-  elseif math.abs(rel) > 150 then where = "achter je"
-  elseif rel > 0 then where = (rel < 80) and "rechtsvoor" or "rechts"
-  else where = (rel > -80) and "linksvoor" or "links" end
+  if math.abs(rel) < 20 then where = "straight ahead"
+  elseif math.abs(rel) > 150 then where = "behind you"
+  elseif rel > 0 then where = (rel < 80) and "ahead right" or "right"
+  else where = (rel > -80) and "ahead left" or "left" end
   return where .. ", " .. fmt_dist(d), d
 end
 
@@ -199,7 +199,7 @@ local function road_point()
     local lane = omsi.map.lane(px, py)
     if lane and lane.distance and lane.distance < 6 then
       local name = lane.name
-      if not name or name == "" then name = "onbekende weg" end
+      if not name or name == "" then name = "unknown road" end
       return px, py, name, lane.speed_limit
     end
   end
@@ -211,7 +211,7 @@ end
 
 local function set_priority(on)
   if not HAS_PRIORITY then
-    toast("Deze versie kan het verkeer niet laten uitwijken (traffic.set_priority ontbreekt).", "Voorrang")
+    toast("This version cannot make traffic give way (traffic.set_priority is missing).", "Priority")
     return
   end
   S.priority = on
@@ -231,11 +231,11 @@ local function backup_off(reason)
   omsi.traffic.remove(b.id)
   props.clear("backup")
   S.backup = nil
-  note("Assistentie afgemeld" .. (reason and (" (" .. reason .. ")") or ""))
+  note("Backup cancelled" .. (reason and (" (" .. reason .. ")") or ""))
 end
 
 local function backup_toggle()
-  if S.backup then backup_off(); toast("Assistentie is weer beschikbaar.", "Assistentie"); return end
+  if S.backup then backup_off(); toast("Backup is available again.", "Backup"); return end
   local x, y, z, h = me()
   if not x then return end
   -- a unit comes from behind, some 150 m back along the way the player looks
@@ -245,27 +245,27 @@ local function backup_toggle()
     id = omsi.traffic.spawn({ x = bx, y = by, z = z }, { speed = 45 })
   end
   if not id then
-    toast("Er is geen eenheid beschikbaar in de buurt.", "Assistentie", RED)
+    toast("No unit is available nearby.", "Backup", RED)
     return
   end
   pcall(omsi.set_other_var, id, "TrafficPriority", 1)
   S.backup = { id = id, arrived = false, called = S.t }
   sound("piep.wav")
-  toast("Eenheid " .. string.format("17-%02d", math.random(2, 39)) .. " komt assistentie verlenen.", "Assistentie", LIGHT)
-  note("Assistentie gevraagd")
+  toast("Unit " .. string.format("17-%02d", math.random(2, 39)) .. " is on its way to back you up.", "Backup", LIGHT)
+  note("Backup requested")
 end
 
 local function backup_tick()
   local b = S.backup
   if not b then return end
   local car = omsi.traffic.get(b.id)
-  if not car then S.backup = nil; note("Assistentie uit het zicht"); return end
+  if not car then S.backup = nil; note("Backup out of range"); return end
   local d = dist_to(car.x, car.y)
   if not b.arrived and d and d < 35 then
     b.arrived = true
     if HAS_STOP then omsi.traffic.pull_over(b.id) end
     props.blue("backup_l", car.x, car.y, 1.9)
-    toast("Assistentie is ter plaatse.", "Assistentie", LIGHT)
+    toast("Backup is on scene.", "Backup", LIGHT)
     sound("piep.wav")
   end
   if b.arrived then
@@ -273,7 +273,7 @@ local function backup_tick()
     props.blue("backup_l", car.x, car.y, 1.9)
   end
   -- a unit that never gets there gives up after five minutes
-  if not b.arrived and S.t - b.called > 300 then backup_off("niet aangekomen") end
+  if not b.arrived and S.t - b.called > 300 then backup_off("did not arrive") end
 end
 
 -------------------------------------------------------------------------------------------
@@ -281,54 +281,54 @@ end
 
 local KINDS = {
   {
-    id = "ongeval", title = "Verkeersongeval", prio = 1, weight = 3,
-    text = "Aanrijding tussen twee voertuigen, %s. Mogelijk gewonden.",
+    id = "ongeval", title = "Traffic collision", prio = 1, weight = 3,
+    text = "Collision between two vehicles, %s. Possible injuries.",
     stage = function(c) c.cars = { { offset = 0 }, { offset = 7 } }; c.triangles = true; c.blue = true end,
     statements = 2,
-    outcomes = { { id = "pv", text = "Proces-verbaal opgemaakt", pay = 60, points = 15 },
-                 { id = "afspraak", text = "Schadeformulier, partijen samen", pay = 35, points = 12 },
-                 { id = "sleep", text = "Bergingsbedrijf ingeschakeld", pay = 45, points = 12, tow = true } },
+    outcomes = { { id = "pv", text = "Official report filed", pay = 60, points = 15 },
+                 { id = "afspraak", text = "Accident form, settled between parties", pay = 35, points = 12 },
+                 { id = "sleep", text = "Tow truck called", pay = 45, points = 12, tow = true } },
   },
   {
-    id = "pech", title = "Voertuig met pech", prio = 2, weight = 3,
-    text = "Stilstaand voertuig op de rijbaan, %s.",
+    id = "pech", title = "Broken-down vehicle", prio = 2, weight = 3,
+    text = "Vehicle stopped in the carriageway, %s.",
     stage = function(c) c.cars = { { offset = 0 } }; c.triangles = true end,
-    outcomes = { { id = "veilig", text = "Veiliggesteld, wacht op pechhulp", pay = 25, points = 8 },
-                 { id = "sleep", text = "Bergingsbedrijf ingeschakeld", pay = 35, points = 10, tow = true } },
+    outcomes = { { id = "veilig", text = "Secured, waiting for roadside assistance", pay = 25, points = 8 },
+                 { id = "sleep", text = "Tow truck called", pay = 35, points = 10, tow = true } },
   },
   {
-    id = "wegwerk", title = "Afzetting wegwerkzaamheden", prio = 3, weight = 1,
-    text = "Ondersteuning gevraagd bij werkzaamheden, %s.",
+    id = "wegwerk", title = "Roadworks closure", prio = 3, weight = 1,
+    text = "Support requested at roadworks, %s.",
     stage = function(c) c.cars = { { offset = 0 } }; c.pylons = true end,
     stay = 45,
-    outcomes = { { id = "klaar", text = "Afzetting gecontroleerd", pay = 30, points = 8 } },
+    outcomes = { { id = "klaar", text = "Closure checked", pay = 30, points = 8 } },
   },
   {
-    id = "controle", title = "Verkeerscontrole", prio = 3, weight = 2,
-    text = "Houd een verkeerscontrole op %s. Stop 2 voertuigen.",
+    id = "controle", title = "Traffic check", prio = 3, weight = 2,
+    text = "Hold a traffic check on %s. Stop 2 vehicles.",
     goal = { stops = 2 },
-    outcomes = { { id = "klaar", text = "Controle afgerond", pay = 40, points = 12 } },
+    outcomes = { { id = "klaar", text = "Check completed", pay = 40, points = 12 } },
   },
   {
-    id = "snelheid", title = "Klachten over snelheid", prio = 3, weight = 2,
-    text = "Buurtbewoners klagen over hardrijders op %s. Meet 3 voertuigen.",
+    id = "snelheid", title = "Speeding complaints", prio = 3, weight = 2,
+    text = "Residents complain about speeding on %s. Measure 3 vehicles.",
     goal = { lasers = 3 },
-    outcomes = { { id = "klaar", text = "Snelheidscontrole afgerond", pay = 40, points = 12 } },
+    outcomes = { { id = "klaar", text = "Speed check completed", pay = 40, points = 12 } },
   },
   {
-    id = "overlast", title = "Overlast", prio = 2, weight = 2,
-    text = "Melding van geluidsoverlast en ruzie, %s.",
-    person = { find = { "niets", "niets", "niets", "drugs", "mes" } },
-    outcomes = { { id = "waarschuwing", text = "Mondeling gewaarschuwd", pay = 25, points = 8 },
-                 { id = "bon", text = "Bekeuring uitgeschreven", pay = 35, points = 10, fine = 100 },
-                 { id = "aanhouding", text = "Persoon aangehouden", pay = 70, points = 15, arrest = true } },
+    id = "overlast", title = "Disturbance", prio = 2, weight = 2,
+    text = "Report of noise and an argument, %s.",
+    person = { find = { "nothing", "nothing", "nothing", "drugs", "knife" } },
+    outcomes = { { id = "waarschuwing", text = "Verbal warning given", pay = 25, points = 8 },
+                 { id = "bon", text = "Ticket issued", pay = 35, points = 10, fine = 100 },
+                 { id = "aanhouding", text = "Person arrested", pay = 70, points = 15, arrest = true } },
   },
   {
-    id = "verdacht", title = "Verdachte situatie", prio = 2, weight = 2,
-    text = "Persoon kijkt bij auto's naar binnen, %s.",
-    person = { find = { "niets", "niets", "inbrekerswerktuig", "drugs", "gestolen telefoon" } },
-    outcomes = { { id = "niets", text = "Niets aangetroffen, weggestuurd", pay = 20, points = 6 },
-                 { id = "aanhouding", text = "Persoon aangehouden", pay = 80, points = 18, arrest = true } },
+    id = "verdacht", title = "Suspicious situation", prio = 2, weight = 2,
+    text = "Person looking into parked cars, %s.",
+    person = { find = { "nothing", "nothing", "burglary tools", "drugs", "stolen phone" } },
+    outcomes = { { id = "nothing", text = "Nothing found, sent away", pay = 20, points = 6 },
+                 { id = "aanhouding", text = "Person arrested", pay = 80, points = 18, arrest = true } },
   },
 }
 
@@ -367,9 +367,9 @@ local function offer_call()
   }
   if k.stage then k.stage(c) end
   S.offer = c
-  toast(string.format("%s - %s\n%s", prio_code(k), k.title, c.text), "Melding " .. c.no, k.prio == 1 and RED or BLUE)
-  sound(k.prio == 1 and "a1.wav" or "meldkamer.wav")
-  note("Melding " .. c.no .. ": " .. k.title .. " (" .. street .. ")")
+  toast(string.format("%s - %s\n%s", prio_code(k), k.title, c.text), "Call " .. c.no, k.prio == 1 and RED or BLUE)
+  sound(k.prio == 1 and "a1.wav" or "dispatch.wav")
+  note("Call " .. c.no .. ": " .. k.title .. " (" .. street .. ")")
 end
 
 local function clear_call(c)
@@ -385,17 +385,17 @@ local function accept()
   if not S.offer then return end
   if S.call then clear_call(S.call) end
   S.call, S.offer = S.offer, nil
-  S.status = "Aanrijdend"
+  S.status = "En route"
   if settings.markers then props.marker("call" .. S.call.no .. "_m", S.call.x, S.call.y) end
-  note("Aangenomen: " .. S.call.kind.title)
-  toast("Begrepen, " .. settings.callsign .. " rijdt aan naar " .. S.call.street .. "."
-    .. (S.call.kind.prio == 1 and ("\nMet voorrang: " .. keyname(settings.key_priority) .. ".") or ""), "Melding " .. S.call.no)
+  note("Accepted: " .. S.call.kind.title)
+  toast("Copy, " .. settings.callsign .. " responding to " .. S.call.street .. "."
+    .. (S.call.kind.prio == 1 and ("\nWith priority: " .. keyname(settings.key_priority) .. ".") or ""), "Call " .. S.call.no)
   sound("piep.wav")
 end
 
 local function decline()
   if not S.offer then return end
-  note("Geweigerd: melding " .. S.offer.no)
+  note("Declined: call " .. S.offer.no)
   S.offer = nil
   schedule_next()
 end
@@ -407,14 +407,14 @@ local function finish(outcome)
   if outcome.fine then career.fines = career.fines + 1 end
   if outcome.arrest then career.arrests = career.arrests + 1 end
   earn(outcome.points or 10, outcome.pay or 0)
-  note(string.format("Afgehandeld %d: %s", c.no, outcome.text))
-  toast(outcome.text .. ". " .. settings.callsign .. " is weer beschikbaar.", "Melding " .. c.no .. " afgesloten", GREEN)
+  note(string.format("Closed %d: %s", c.no, outcome.text))
+  toast(outcome.text .. ". " .. settings.callsign .. " is available again.", "Call " .. c.no .. " closed", GREEN)
   sound("piep.wav")
   if outcome.tow and #c.spawned > 0 then
     -- the tow truck comes for the cars: they go in half a minute
     local ids = c.spawned
     c.spawned = {}
-    toast("De berger is onderweg en neemt de voertuigen mee.", "Berging")
+    toast("The tow truck is on its way and will take the vehicles.", "Towing")
     omsi.after(30, function()
       for _, id in ipairs(ids) do
         if HAS_STOP then omsi.traffic.release(id) end
@@ -424,7 +424,7 @@ local function finish(outcome)
   end
   clear_call(c)
   S.call = nil
-  S.status = "Beschikbaar"
+  S.status = "Available"
   if S.priority then set_priority(false) end
   schedule_next()
 end
@@ -516,28 +516,28 @@ end
 -- traffic stops and the laser
 
 local function stop_car()
-  if not omsi.has_vehicle() then toast("Stap eerst in je voertuig.", "Staandehouding"); return end
-  if S.stop then toast("Je hebt al een voertuig staande gehouden. " .. keyname(settings.key_release) .. " laat het gaan.", "Staandehouding"); return end
+  if not omsi.has_vehicle() then toast("Get in your vehicle first.", "Traffic stop"); return end
+  if S.stop then toast("You have already stopped a vehicle. " .. keyname(settings.key_release) .. " lets it go.", "Traffic stop"); return end
   local car = omsi.traffic.ahead(45)
-  if not car then toast("Geen voertuig voor je (binnen 45 m).", "Staandehouding"); return end
+  if not car then toast("No vehicle ahead of you (within 45 m).", "Traffic stop"); return end
   if car.kind == "bus" or car.kind == "timetable_bus" or car.kind == "tram" then
-    toast("Een lijnbus of tram stop je niet zomaar.", "Staandehouding"); return
+    toast("You can't just stop a service bus or tram.", "Traffic stop"); return
   end
-  if S.backup and car.id == S.backup.id then toast("Dat is je eigen assistentie.", "Staandehouding"); return end
+  if S.backup and car.id == S.backup.id then toast("That is your own backup.", "Traffic stop"); return end
   if not HAS_STOP then
-    toast("Deze versie kan geen auto's stilzetten (traffic.pull_over ontbreekt).", "Staandehouding"); return
+    toast("This version cannot stop cars (traffic.pull_over is missing).", "Traffic stop"); return
   end
   if not omsi.traffic.pull_over(car.id) then
-    toast("Dit voertuig kan niet stoppen.", "Staandehouding"); return
+    toast("This vehicle cannot stop.", "Traffic stop"); return
   end
   S.stop = {
-    id = car.id, plate = names.plate(), driver = names.person(), model = car.name or "personenauto",
+    id = car.id, plate = names.plate(), driver = names.person(), model = car.name or "car",
     speed = car.speed, plate_checked = nil, checked = nil, fined = 0, at = S.t,
   }
   if S.laser and S.laser.id == car.id then S.stop.measured = S.laser end
-  S.status = "Bezet"
-  note("Staandehouding " .. S.stop.plate)
-  toast("Volg mij! " .. S.stop.plate .. " (" .. S.stop.model .. ") gaat aan de kant.", "Staandehouding", LIGHT)
+  S.status = "Busy"
+  note("Traffic stop " .. S.stop.plate)
+  toast("Follow me! " .. S.stop.plate .. " (" .. S.stop.model .. ") is pulling over.", "Traffic stop", LIGHT)
   sound("piep.wav")
 end
 
@@ -547,12 +547,12 @@ local function release_car(reason)
   if HAS_STOP then omsi.traffic.release(st.id) end
   career.stops = career.stops + 1
   earn(3, 0)
-  note("Laten gaan: " .. st.plate .. (reason and (" - " .. reason) or ""))
+  note("Released: " .. st.plate .. (reason and (" - " .. reason) or ""))
   S.stop = nil
   if S.call and S.call.kind.goal and S.call.kind.goal.stops then
     S.call.stops = S.call.stops + 1
   end
-  S.status = S.call and (S.call.arrived and "Ter plaatse" or "Aanrijdend") or (S.duty and "Beschikbaar" or "Uit dienst")
+  S.status = S.call and (S.call.arrived and "On scene" or "En route") or (S.duty and "Available" or "Off duty")
 end
 
 -- Whether the player stands on foot beside the stopped car (at its window).
@@ -581,7 +581,7 @@ local function check_driver()
   local st = S.stop
   if not st or st.checked then return end
   if not at_window() then
-    toast("Loop naar de bestuurder: stap uit en ga bij het portier staan.", "Staandehouding"); return
+    toast("Walk to the driver: get out and stand at the door.", "Traffic stop"); return
   end
   local r = st.checked_base or names.check()
   if st.plate_checked then r.apk, r.insured = st.plate_checked.apk, st.plate_checked.insured end
@@ -594,14 +594,14 @@ local function fine(amount, text)
   st.fined = st.fined + amount
   career.fines = career.fines + 1
   earn(2, 15)
-  note(string.format("Bekeuring %s: %s %s", st.plate, text, fmt.money(amount, "EUR")))
-  toast(text .. ": " .. fmt.money(amount, "EUR"), "Bekeuring " .. st.plate, LIGHT)
+  note(string.format("Ticket %s: %s %s", st.plate, text, fmt.money(amount, "EUR")))
+  toast(text .. ": " .. fmt.money(amount, "EUR"), "Ticket " .. st.plate, LIGHT)
 end
 
 local function laser()
   if not omsi.has_vehicle() and not on_foot() then return end
   local car = omsi.traffic.ahead(250)
-  if not car then toast("Geen voertuig in het vizier.", "Lasergun"); return end
+  if not car then toast("No vehicle in sight.", "Speed gun"); return end
   local lane = omsi.map.lane(car.x, car.y)
   local limit = lane and lane.speed_limit or 50
   local v = math.floor((car.speed or 0) + 0.5)
@@ -609,7 +609,7 @@ local function laser()
   local corrected = (v <= 100) and (v - 3) or math.floor(v * 0.97)
   S.laser = { id = car.id, speed = v, corrected = corrected, limit = limit, distance = car.distance }
   local over = corrected - limit
-  toast(string.format("%d km/h gemeten (%d na correctie), maximum %d", v, corrected, limit), "Lasergun", over > 0 and RED or GREEN)
+  toast(string.format("%d km/h measured (%d after tolerance), limit %d", v, corrected, limit), "Speed gun", over > 0 and RED or GREEN)
   if S.call and S.call.kind.goal and S.call.kind.goal.lasers then
     S.call.lasers = S.call.lasers + 1
   end
@@ -640,31 +640,31 @@ end
 local function set_duty(on)
   S.duty = on
   if on then
-    S.status = "Beschikbaar"
+    S.status = "Available"
     career.shifts = career.shifts + 1
     save()
     schedule_next()
-    toast(settings.callsign .. " is in dienst als " .. rank(career.points) .. ". Fijne dienst!", "Meldkamer")
-    sound("meldkamer.wav")
-    note("In dienst")
+    toast(settings.callsign .. " is on duty as " .. rank(career.points) .. ". Have a good shift!", "Dispatch")
+    sound("dispatch.wav")
+    note("On duty")
   else
     if S.call then clear_call(S.call); S.call = nil end
-    if S.stop then release_car("einde dienst") end
-    if S.backup then backup_off("einde dienst") end
+    if S.stop then release_car("end of shift") end
+    if S.backup then backup_off("end of shift") end
     if S.priority then set_priority(false) end
     S.offer = nil
-    S.status = "Uit dienst"
+    S.status = "Off duty"
     S.next_call = nil
-    toast(settings.callsign .. " is uit dienst.", "Meldkamer")
-    note("Uit dienst")
+    toast(settings.callsign .. " is off duty.", "Dispatch")
+    note("Off duty")
   end
 end
 
 -------------------------------------------------------------------------------------------
 -- the panel
 
-local STATUS_COLOR = { ["Beschikbaar"] = GREEN, ["Aanrijdend"] = RED, ["Ter plaatse"] = LIGHT,
-  ["Bezet"] = LIGHT, ["Uit dienst"] = "#3A4660" }
+local STATUS_COLOR = { ["Available"] = GREEN, ["En route"] = RED, ["On scene"] = LIGHT,
+  ["Busy"] = LIGHT, ["Off duty"] = "#3A4660" }
 
 local function btn(id, text, icon, color, key)
   return { type = "button", id = id, text = key and (text .. "  (" .. keyname(key) .. ")") or text, icon = icon, color = color }
@@ -680,54 +680,54 @@ local function panel()
 
   add({ type = "row", children = {
     { type = "icon", name = "emergency_home", color = LIGHT },
-    { type = "text", text = "Meldkamer  ·  " .. settings.callsign, weight = "bold", grow = true },
+    { type = "text", text = "Dispatch  ·  " .. settings.callsign, weight = "bold", grow = true },
     { type = "badge", text = S.status, color = STATUS_COLOR[S.status] or BLUE, text_color = "#FFFFFF" },
   } })
-  add(small(r .. (nxt and string.format("  ·  %d / %d punten", career.points, nxt[1]) or string.format("  ·  %d punten", career.points))))
+  add(small(r .. (nxt and string.format("  ·  %d / %d points", career.points, nxt[1]) or string.format("  ·  %d points", career.points))))
   if nxt then add({ type = "bar", value = career.points / nxt[1], color = BLUE, height = 4 }) end
 
   if not S.duty then
-    add({ type = "text", text = "Je bent uit dienst.", size = 13 })
-    add(btn("duty", "In dienst gaan", "badge", BLUE, settings.key_duty))
+    add({ type = "text", text = "You are off duty.", size = 13 })
+    add(btn("duty", "Go on duty", "badge", BLUE, settings.key_duty))
   else
-    local pri = S.priority and "aan" or (vehicle_priority() and "aan (voertuig)" or "uit")
+    local pri = S.priority and "on" or (vehicle_priority() and "on (vehicle)" or "off")
     add({ type = "row", children = {
-      { type = "badge", text = "Voorrang: " .. pri, color = (S.priority or vehicle_priority()) and RED or "#1C2B4B", text_color = "#FFFFFF" },
-      { type = "badge", text = on_foot() and "Te voet" or "In voertuig", color = "#1C2B4B", text_color = "#FFFFFF" },
-      { type = "badge", text = S.backup and (S.backup.arrived and "Assistentie ter plaatse" or "Assistentie onderweg") or "Geen assistentie",
+      { type = "badge", text = "Priority: " .. pri, color = (S.priority or vehicle_priority()) and RED or "#1C2B4B", text_color = "#FFFFFF" },
+      { type = "badge", text = on_foot() and "On foot" or "In vehicle", color = "#1C2B4B", text_color = "#FFFFFF" },
+      { type = "badge", text = S.backup and (S.backup.arrived and "Backup on scene" or "Backup en route") or "No backup",
         color = S.backup and LIGHT or "#1C2B4B", text_color = "#FFFFFF" },
     } })
 
     if S.offer then
       local o = S.offer
       add({ type = "box", color = o.kind.prio == 1 and RED or BLUE, children = {
-        { type = "text", text = prio_code(o.kind) .. "  ·  melding " .. o.no .. ": " .. o.kind.title, weight = "bold" },
+        { type = "text", text = prio_code(o.kind) .. "  ·  call " .. o.no .. ": " .. o.kind.title, weight = "bold" },
         { type = "text", text = o.text, size = 13 },
         small((direction(o.x, o.y))),
       } })
       add({ type = "row", children = {
-        { type = "button", id = "accept", text = "Aannemen (" .. keyname(settings.key_accept) .. ")", icon = "check", grow = true, color = GREEN },
-        { type = "button", id = "decline", text = "Weigeren", icon = "close", grow = true },
+        { type = "button", id = "accept", text = "Accept (" .. keyname(settings.key_accept) .. ")", icon = "check", grow = true, color = GREEN },
+        { type = "button", id = "decline", text = "Decline", icon = "close", grow = true },
       } })
     end
 
     if S.call then
       local c = S.call
       local lines = {
-        { type = "text", text = prio_code(c.kind) .. "  ·  melding " .. c.no .. ": " .. c.kind.title, weight = "bold" },
+        { type = "text", text = prio_code(c.kind) .. "  ·  call " .. c.no .. ": " .. c.kind.title, weight = "bold" },
         { type = "text", text = c.text, size = 13 },
-        small(c.arrived and "Ter plaatse" or (direction(c.x, c.y))),
+        small(c.arrived and "On scene" or (direction(c.x, c.y))),
       }
       local g = c.kind.goal
-      if g and g.stops then lines[#lines + 1] = small(string.format("Staandehoudingen: %d / %d", c.stops, g.stops), "#FFFFFF") end
-      if g and g.lasers then lines[#lines + 1] = small(string.format("Metingen: %d / %d", c.lasers, g.lasers), "#FFFFFF") end
+      if g and g.stops then lines[#lines + 1] = small(string.format("Traffic stops: %d / %d", c.stops, g.stops), "#FFFFFF") end
+      if g and g.lasers then lines[#lines + 1] = small(string.format("Measurements: %d / %d", c.lasers, g.lasers), "#FFFFFF") end
       if c.arrived and c.stay_left and c.stay_left > 0 then
-        lines[#lines + 1] = small(string.format("Bezig ter plaatse... %d s", math.ceil(c.stay_left)), "#FFFFFF")
+        lines[#lines + 1] = small(string.format("Working on scene... %d s", math.ceil(c.stay_left)), "#FFFFFF")
       end
       if c.arrived and c.kind.statements and #c.spawned > 0 then
         local n = 0
         for _ in pairs(c.statements) do n = n + 1 end
-        lines[#lines + 1] = small(string.format("Verklaringen: %d / %d  -  loop te voet naar de betrokken auto's",
+        lines[#lines + 1] = small(string.format("Statements: %d / %d  -  walk to the vehicles involved",
           n, math.min(c.kind.statements, #c.spawned)), "#FFFFFF")
       end
       add({ type = "box", color = LIGHT, children = lines })
@@ -738,95 +738,95 @@ local function panel()
         local rows = {}
         if p.identified then
           if p.refuses and not p.searched then
-            rows[#rows + 1] = { type = "text", text = "Weigert zich te identificeren (art. 447e Sr)", size = 13, color = RED }
+            rows[#rows + 1] = { type = "text", text = "Refuses to show ID", size = 13, color = RED }
           else
-            rows[#rows + 1] = { type = "text", text = p.who.name .. ", geboren " .. p.who.born .. ", " .. p.who.place, size = 13 }
+            rows[#rows + 1] = { type = "text", text = p.who.name .. ", born " .. p.who.born .. ", " .. p.who.place, size = 13 }
           end
           if p.searched then
-            rows[#rows + 1] = { type = "text", text = "Fouillering: " .. (p.find == "niets" and "niets aangetroffen" or (p.find .. " aangetroffen")),
-              size = 13, color = p.find == "niets" and "#FFFFFF" or RED }
+            rows[#rows + 1] = { type = "text", text = "Search: " .. (p.find == "nothing" and "nothing found" or (p.find .. " found")),
+              size = 13, color = p.find == "nothing" and "#FFFFFF" or RED }
           end
         else
-          rows[#rows + 1] = small(pd and pd < 4 and on_foot() and "Spreek de persoon aan." or
-            ("Er staat iemand bij de melding" .. (pd and (", " .. fmt_dist(pd)) or "") .. ". Loop er te voet naartoe."))
+          rows[#rows + 1] = small(pd and pd < 4 and on_foot() and "Talk to the person." or
+            ("Someone is waiting at the call" .. (pd and (", " .. fmt_dist(pd)) or "") .. ". Walk over to them."))
         end
         add({ type = "box", color = BLUE, children = rows })
         if pd and pd < 4 and on_foot() then
-          if not p.identified then add(btn("p_id", "Aanspreken en identificeren", "badge", nil, settings.key_check)) end
-          if p.identified and not p.searched then add(btn("p_search", "Fouilleren", "back_hand")) end
+          if not p.identified then add(btn("p_id", "Talk and ask for ID", "badge", nil, settings.key_check)) end
+          if p.identified and not p.searched then add(btn("p_search", "Search", "back_hand")) end
         end
       end
       local here_car = c.arrived and call_car_near(c)
-      if here_car and not c.statements[here_car] then add(btn("statement", "Verklaring opnemen", "edit", nil, settings.key_check)) end
+      if here_car and not c.statements[here_car] then add(btn("statement", "Take statement", "edit", nil, settings.key_check)) end
 
       if call_ready(c) then
         for i, o in ipairs(c.kind.outcomes) do
           local ok = true
-          if o.arrest and c.person and not (c.person.refuses or (c.person.searched and c.person.find ~= "niets")) then ok = false end
+          if o.arrest and c.person and not (c.person.refuses or (c.person.searched and c.person.find ~= "nothing")) then ok = false end
           if ok then add(btn("out" .. i, o.text, "check_circle")) end
         end
       end
-      add({ type = "button", id = "drop", text = "Melding teruggeven", icon = "arrow_back" })
+      add({ type = "button", id = "drop", text = "Hand back call", icon = "arrow_back" })
     end
 
     if S.stop then
       local st = S.stop
       local rows = {
-        { type = "text", text = "Staandehouding " .. st.plate, weight = "bold" },
+        { type = "text", text = "Traffic stop " .. st.plate, weight = "bold" },
         small(st.model),
       }
       local state = omsi.traffic.stop_state and omsi.traffic.stop_state(st.id)
-      if state and not state.standing then rows[#rows + 1] = small("Voertuig gaat aan de kant...") end
+      if state and not state.standing then rows[#rows + 1] = small("Vehicle is pulling over...") end
       if st.measured then
-        rows[#rows + 1] = { type = "text", text = string.format("Gemeten: %d km/h (gecorrigeerd %d, max %d)", st.measured.speed, st.measured.corrected, st.measured.limit), size = 13 }
+        rows[#rows + 1] = { type = "text", text = string.format("Measured: %d km/h (corrected %d, limit %d)", st.measured.speed, st.measured.corrected, st.measured.limit), size = 13 }
       end
       if st.plate_checked then
         local k = st.plate_checked
-        rows[#rows + 1] = { type = "text", text = "Kenteken: tenaamstelling " .. k.owner .. "  ·  APK " .. (k.apk and "geldig" or "VERLOPEN")
-          .. "  ·  WAM " .. (k.insured and "verzekerd" or "ONVERZEKERD"), size = 13, color = (k.apk and k.insured) and "#FFFFFF" or RED }
-        if k.stolen then rows[#rows + 1] = { type = "text", text = "GESIGNALEERD: voertuig staat als gestolen geregistreerd!", size = 13, color = RED, weight = "bold" } end
+        rows[#rows + 1] = { type = "text", text = "Plate: registered to " .. k.owner .. "  ·  MOT " .. (k.apk and "valid" or "EXPIRED")
+          .. "  ·  insurance " .. (k.insured and "insured" or "UNINSURED"), size = 13, color = (k.apk and k.insured) and "#FFFFFF" or RED }
+        if k.stolen then rows[#rows + 1] = { type = "text", text = "FLAGGED: vehicle reported stolen!", size = 13, color = RED, weight = "bold" } end
       end
       if st.checked then
         local k = st.checked
-        rows[#rows + 1] = { type = "text", text = "Bestuurder " .. st.driver.name .. " (" .. st.driver.born .. ")  ·  rijbewijs " .. k.licence, size = 13,
-          color = k.licence == "geldig" and "#FFFFFF" or RED }
-        rows[#rows + 1] = { type = "text", text = k.alcohol > 0 and string.format("Blaastest: %.2f promille", k.alcohol) or "Blaastest: 0,00 promille",
+        rows[#rows + 1] = { type = "text", text = "Driver " .. st.driver.name .. " (" .. st.driver.born .. ")  ·  licence " .. k.licence, size = 13,
+          color = k.licence == "valid" and "#FFFFFF" or RED }
+        rows[#rows + 1] = { type = "text", text = k.alcohol > 0 and string.format("Breath test: %.2f per mille", k.alcohol) or "Breath test: 0.00 per mille",
           size = 13, color = k.alcohol > 0.5 and RED or "#FFFFFF" }
-        if k.wanted then rows[#rows + 1] = { type = "text", text = "SIGNALERING: bestuurder staat gesignaleerd!", size = 13, color = RED, weight = "bold" } end
+        if k.wanted then rows[#rows + 1] = { type = "text", text = "WANTED: the driver is wanted!", size = 13, color = RED, weight = "bold" } end
       elseif st.plate_checked and settings.need_foot then
         local here = at_window()
-        rows[#rows + 1] = small(here and "Je staat bij het portier."
-          or (not on_foot() and "Stap uit en loop naar het portier van de bestuurder."
-          or ("Loop naar het portier" .. (st.foot_dist and string.format(" (nog %.1f m)", st.foot_dist) or "") .. ".")))
+        rows[#rows + 1] = small(here and "You are at the door."
+          or (not on_foot() and "Get out and walk to the driver's door."
+          or ("Walk to the door" .. (st.foot_dist and string.format(" (%.1f m to go)", st.foot_dist) or "") .. ".")))
       end
       add({ type = "box", color = LIGHT, children = rows })
-      if not st.plate_checked then add(btn("plate", "Kenteken bevragen", "search", nil, settings.key_check)) end
-      if st.plate_checked and not st.checked and at_window() then add(btn("check", "Rijbewijs en blaastest", "badge", nil, settings.key_check)) end
-      if st.measured and st.measured.corrected > st.measured.limit then add(btn("fine_speed", "Bekeuring snelheid", "speed")) end
+      if not st.plate_checked then add(btn("plate", "Run plate", "search", nil, settings.key_check)) end
+      if st.plate_checked and not st.checked and at_window() then add(btn("check", "Licence and breath test", "badge", nil, settings.key_check)) end
+      if st.measured and st.measured.corrected > st.measured.limit then add(btn("fine_speed", "Speeding ticket", "speed")) end
       local k = st.checked or {}
       local pk = st.plate_checked or {}
-      if (st.plate_checked and (not pk.apk or not pk.insured)) or (st.checked and k.licence ~= "geldig") then
-        add(btn("fine_papers", "Bekeuring papieren", "description"))
+      if (st.plate_checked and (not pk.apk or not pk.insured)) or (st.checked and k.licence ~= "valid") then
+        add(btn("fine_papers", "Ticket for papers", "description"))
       end
-      if pk.stolen or (st.checked and (k.wanted or k.alcohol > 0.5 or k.licence == "ongeldig verklaard")) then
-        add(btn("arrest", "Aanhouden", "warning", RED))
+      if pk.stolen or (st.checked and (k.wanted or k.alcohol > 0.5 or k.licence == "revoked")) then
+        add(btn("arrest", "Arrest", "warning", RED))
       end
-      add(btn("release", "Laten gaan", "directions_car", nil, settings.key_release))
+      add(btn("release", "Release", "directions_car", nil, settings.key_release))
     end
 
     if not S.offer and not S.call and not S.stop then
-      add({ type = "text", text = "Beschikbaar. Wachten op een melding...", size = 13, color = GREY })
+      add({ type = "text", text = "Available. Waiting for a call...", size = 13, color = GREY })
     end
-    if S.laser then add(small(string.format("Laatste meting: %d km/h (max %d)", S.laser.speed, S.laser.limit))) end
+    if S.laser then add(small(string.format("Last reading: %d km/h (limit %d)", S.laser.speed, S.laser.limit))) end
     add({ type = "row", children = {
-      { type = "button", id = "prio", text = S.priority and "Voorrang uit" or "Voorrang aan", icon = "campaign", grow = true, color = S.priority and RED or nil },
-      { type = "button", id = "backup", text = S.backup and "Assistentie af" or "Assistentie", icon = "group", grow = true },
+      { type = "button", id = "prio", text = S.priority and "Priority off" or "Priority on", icon = "campaign", grow = true, color = S.priority and RED or nil },
+      { type = "button", id = "backup", text = S.backup and "Cancel backup" or "Backup", icon = "group", grow = true },
     } })
     add({ type = "divider" })
     for _, line in ipairs(S.log) do add({ type = "text", text = line, size = 11, color = GREY, wrap = false }) end
-    add(small(string.format("Totaal: %d meldingen · %d staandehoudingen · %d bekeuringen · %d aanhoudingen",
+    add(small(string.format("Total: %d calls · %d stops · %d tickets · %d arrests",
       career.calls, career.stops, career.fines, career.arrests)))
-    add({ type = "button", id = "duty", text = "Uit dienst gaan", icon = "logout" })
+    add({ type = "button", id = "duty", text = "Go off duty", icon = "logout" })
   end
 
   local ok, why = ui.set(PANEL, {
@@ -835,7 +835,7 @@ local function panel()
   })
   if not ok and why ~= S.panel_error then
     S.panel_error = why
-    omsi.message("Politie paneel: " .. tostring(why), 8)
+    omsi.message("Police panel: " .. tostring(why), 8)
   end
 end
 
@@ -849,9 +849,9 @@ local function hud()
     if car then tx, ty, label = car.x, car.y, S.stop.plate end
   elseif c and c.person and c.arrived and not c.person.identified then
     local p = person_near(c)
-    if p then tx, ty, label = p.x, p.y, "Persoon" end
+    if p then tx, ty, label = p.x, p.y, "Person" end
   elseif c and not c.arrived then
-    tx, ty, label = c.x, c.y, "Melding " .. c.no
+    tx, ty, label = c.x, c.y, "Call " .. c.no
   end
   if not tx then ui.remove(HUD); return end
   local tz = (omsi.map.ground(tx, ty) or 0) + 2.2
@@ -870,7 +870,7 @@ local function hud()
   })
   if not ok and why ~= S.hud_error then
     S.hud_error = why
-    omsi.message("Politie wijzer: " .. tostring(why), 8)
+    omsi.message("Police marker: " .. tostring(why), 8)
   end
 end
 
@@ -882,7 +882,7 @@ omsi.on("ui_click", function(p, el)
   elseif el == "prio" then set_priority(not S.priority)
   elseif el == "backup" then backup_toggle()
   elseif el == "drop" then
-    if S.call then note("Teruggegeven: melding " .. S.call.no); clear_call(S.call); S.call = nil; S.status = "Beschikbaar"; schedule_next() end
+    if S.call then note("Handed back: call " .. S.call.no); clear_call(S.call); S.call = nil; S.status = "Available"; schedule_next() end
   elseif el:sub(1, 3) == "out" and S.call then
     local o = S.call.kind.outcomes[tonumber(el:sub(4))]
     if o then
@@ -896,17 +896,17 @@ omsi.on("ui_click", function(p, el)
   elseif el == "check" then check_driver()
   elseif el == "fine_speed" and S.stop and S.stop.measured then
     local m = S.stop.measured
-    fine(names.fines.speed(m.corrected - m.limit), string.format("%d km/h te hard", m.corrected - m.limit))
+    fine(names.fines.speed(m.corrected - m.limit), string.format("%d km/h over the limit", m.corrected - m.limit))
   elseif el == "fine_papers" and S.stop then
     local k, pk, sum = S.stop.checked or {}, S.stop.plate_checked or {}, 0
     if pk.apk == false then sum = sum + names.fines.no_apk end
     if pk.insured == false then sum = sum + names.fines.uninsured end
-    if k.licence == "verlopen" then sum = sum + names.fines.licence_expired end
-    if sum > 0 then fine(sum, "Papieren niet in orde") end
+    if k.licence == "expired" then sum = sum + names.fines.licence_expired end
+    if sum > 0 then fine(sum, "Papers not in order") end
   elseif el == "arrest" and S.stop then
     career.arrests = career.arrests + 1
     earn(8, 50)
-    toast(S.stop.driver.name .. " is aangehouden en wordt overgebracht naar het bureau.", "Aanhouding", RED)
+    toast(S.stop.driver.name .. " has been arrested and is taken to the station.", "Arrest", RED)
     local id = S.stop.id
     release_car("aangehouden")
     omsi.traffic.remove(id)   -- the car is towed away
@@ -925,7 +925,7 @@ local function tick()
     offer_call()
   end
   if S.offer and S.t - S.offer.offered_at > 120 then
-    note("Melding " .. S.offer.no .. " naar een andere eenheid")
+    note("Call " .. S.offer.no .. " given to another unit")
     S.offer = nil
     schedule_next()
   end
@@ -935,9 +935,9 @@ local function tick()
     if d and not c.staged and d < 350 then stage(c) end
     if d and not c.arrived and d < 40 and (on_foot() or (omsi.speed() or 0) < 15) then
       c.arrived = true
-      if settings.auto_status then S.status = "Ter plaatse" end
+      if settings.auto_status then S.status = "On scene" end
       if S.priority then set_priority(false) end
-      note("Ter plaatse: melding " .. c.no)
+      note("On scene: call " .. c.no)
       sound("piep.wav")
       props.clear("call" .. c.no .. "_m")
     end
@@ -988,5 +988,5 @@ omsi.on("stop", function()
 end)
 
 math.randomseed(os.time())
-note("Politiemod geladen. " .. keyname(settings.key_duty) .. " = in dienst.")
+note("Police mod loaded. " .. keyname(settings.key_duty) .. " = on duty.")
 panel()

@@ -52,7 +52,7 @@ end
 function M.check()
   local r = {}
   local roll = math.random()
-  r.licence = (roll < 0.06) and "ongeldig verklaard" or ((roll < 0.10) and "verlopen" or "geldig")
+  r.licence = (roll < 0.06) and "revoked" or ((roll < 0.10) and "expired" or "valid")
   r.insured = math.random() > 0.04
   r.apk = math.random() > 0.08
   r.wanted = math.random() < 0.02

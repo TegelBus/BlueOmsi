@@ -105,8 +105,8 @@ jobs:
       - name: Police mod
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist/windows/plugins/politie | Out-Null
-          Copy-Item plugins/politie/*.lua dist/windows/plugins/politie/
+          New-Item -ItemType Directory -Force dist/windows/plugins/police | Out-Null
+          Copy-Item plugins/police/*.lua dist/windows/plugins/police/
       - name: Package
         shell: pwsh
         run: |
@@ -169,6 +169,6 @@ jobs:
       - name: Publish v${{ env.VERSION }}
         run: |
           ls -l out
-          notes="BlueOmsi $VERSION voor Windows (x64), met de launcher en de politiemod. Pak de BlueOmsi-zip uit en start openomsi.exe. BlueOmsi is een onafhankelijke fork van openOMSI (AGPL-3.0); de broncode staat in deze repository."
+          notes="BlueOmsi $VERSION for Windows (x64), with the launcher and the police mod. Unzip the BlueOmsi zip and start openomsi.exe. BlueOmsi is an independent fork of openOMSI (AGPL-3.0); the source code is in this repository."
           gh release create "v$VERSION" out/*.zip out/*-manifest.json* --title "BlueOmsi $VERSION" --notes "$notes" --target "$GITHUB_SHA" 2>/dev/null \
             || gh release create "v$VERSION" out/*.zip --title "BlueOmsi $VERSION" --notes "$notes" --target "$GITHUB_SHA"
