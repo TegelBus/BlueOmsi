@@ -1107,6 +1107,10 @@ impl PluginIo for Io<'_> {
             .and_then(|a| a.session.traffic.as_mut())
             .is_some_and(|t| t.release_stop(id))
     }
+    fn traffic_set_priority(&mut self, on: bool) -> bool {
+        crate::traffic::PLUGIN_PRIORITY.store(on, std::sync::atomic::Ordering::Relaxed);
+        true
+    }
     fn traffic_stop_state(&self, id: u64) -> Option<(bool, bool)> {
         self.app()
             .and_then(|a| a.session.traffic.as_ref())

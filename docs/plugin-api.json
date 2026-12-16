@@ -4958,6 +4958,22 @@
       "permission": "traffic_write"
     },
     {
+      "name": "traffic.set_priority",
+      "group": "traffic",
+      "since": "0.2.22",
+      "doc": "The traffic makes way for the player's vehicle as for an emergency vehicle with lights and siren (a corridor, junctions kept for it), whatever its own script says, until `traffic.set_priority(false)`. For a police or ambulance mod whose cars lack the `TrafficPriority` variable.",
+      "params": [
+        {
+          "name": "on",
+          "type": "bool",
+          "optional": false
+        }
+      ],
+      "returns": "boolean",
+      "multi": false,
+      "permission": "traffic_write"
+    },
+    {
       "name": "traffic.spawn",
       "group": "traffic",
       "since": "unreleased",

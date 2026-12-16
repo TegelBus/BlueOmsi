@@ -11,12 +11,9 @@ mod settings;
 /// openOMSI's colour `c`, or the palette's in force (Light, a theme pack: `themes`) in its
 /// place - for the inks as for the fills, so a text and what it is drawn on share one look.
 fn own(c: [u8; 4], themed: impl Fn(omsi_ui::theme::Palette) -> omsi_ui::Color) -> [u8; 4] {
-    let p = omsi_ui::theme::th();
-    if p == omsi_ui::theme::Palette::OPENOMSI {
-        c
-    } else {
-        omsi_ui::theme::rgba8(themed(p))
-    }
+    // (BlueOmsi: its own look is the palette too - blue on black - so the palette always)
+    let _ = c;
+    omsi_ui::theme::rgba8(themed(omsi_ui::theme::th()))
 }
 
 /// How long a fade of the menu takes (a line lit, a switch turned over): a short moment.

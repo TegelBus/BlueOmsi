@@ -1807,6 +1807,16 @@ Parameters: `cars` integer; `share` number, optional.
 omsi.traffic.set_density(50)
 ```
 
+### omsi.traffic.set_priority
+
+`omsi.traffic.set_priority(on)` → boolean
+
+The traffic makes way for the player's vehicle as for an emergency vehicle with lights and siren (a corridor, junctions kept for it), whatever its own script says, until `traffic.set_priority(false)`. For a police or ambulance mod whose cars lack the `TrafficPriority` variable.
+
+Parameters: `on` bool.
+
+*Since unreleased. Permission: `traffic_write`.*
+
 ### omsi.traffic.spawn
 
 `omsi.traffic.spawn(at, [options])` → the car's id, or nil

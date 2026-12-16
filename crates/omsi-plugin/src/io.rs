@@ -366,6 +366,11 @@ pub trait PluginIo {
     fn traffic_stop_state(&self, _id: u64) -> Option<(bool, bool)> {
         None
     }
+    /// Ask the traffic to make way for the player's vehicle as for one with lights and
+    /// siren, whatever its script says (`TrafficPriority`), or stop asking.
+    fn traffic_set_priority(&mut self, _on: bool) -> bool {
+        false
+    }
     /// Put an extra AI bus on trip `trip` (from 1 in the tour's order) of `line`/`tour` at
     /// the trip's beginning, using the tour's vehicle from the ailists: its id, or why it
     /// could not be put on the road.

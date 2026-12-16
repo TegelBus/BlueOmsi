@@ -330,7 +330,7 @@ impl Touch {
 }
 
 const PANEL_BG: Color = Color::rgba(14, 16, 20, 0.62);
-const PANEL_ON: Color = Color::rgba(232, 160, 48, 0.92);
+const PANEL_ON: Color = Color::rgba(47, 123, 255, 0.92);
 const TEXT: Color = Color::rgba(240, 240, 240, 1.0);
 const DIM: Color = Color::rgba(240, 240, 240, 0.55);
 

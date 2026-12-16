@@ -1,4 +1,4 @@
-/* openOMSI launcher. Calm and readable: neutral graphite surfaces, one accent (the amber of a
+/* BlueOmsi launcher (from the openOMSI launcher). Calm and readable: neutral graphite surfaces, one accent (the amber of a
    destination sign) for the main action and the current choice, Inter for every text, tabular
    figures wherever times and numbers line up. No glow, no glass, no gradients but the dimming
    under pictures. */
@@ -12,36 +12,36 @@
 }
 
 :root {
-  --bg: #121212;
-  --sidebar: #171717;
-  --surface: #1c1c1c;
-  --surface-2: #252525;
-  --surface-3: #2f2f2f;
-  --control-bg: #3a3a3a;
-  --line: #222222;
-  --line-strong: #2f2f2f;
-  --text: #ededed;
-  --text-2: #b8b8b8;
-  --muted: #8a8a8a;
-  --accent: #e8a030;
-  --accent-hover: #f0ad45;
-  --accent-text: #1a1206;
-  --accent-soft: rgba(232, 160, 48, 0.14);
+  --bg: #04060b;
+  --sidebar: #060a14;
+  --surface: #0a1020;
+  --surface-2: #101a30;
+  --surface-3: #16233f;
+  --control-bg: #1c2b4b;
+  --line: #111a2e;
+  --line-strong: #1b2945;
+  --text: #eef3ff;
+  --text-2: #b3c1dd;
+  --muted: #7f8eab;
+  --accent: #2f7bff;
+  --accent-hover: #4d90ff;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(47, 123, 255, 0.16);
   --ok: #4cb782;
   --warn: #e0a43a;
   --danger: #e5534b;
   --danger-soft: rgba(229, 83, 75, 0.14);
-  --focus: rgba(232, 160, 48, 0.55);
+  --focus: rgba(47, 123, 255, 0.6);
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-  --radius: 8px;
-  --radius-sm: 6px;
+  --radius: 12px;
+  --radius-sm: 8px;
   --sidebar-w: 232px;
   color-scheme: dark;
 }
 
 :root[data-theme="light"] {
-  --bg: #f4f5f7;
-  --sidebar: #ebedf0;
+  --bg: #eef2f9;
+  --sidebar: #0a1328;
   --surface: #ffffff;
   --surface-2: #f3f4f6;
   --surface-3: #e7e9ec;
@@ -51,11 +51,11 @@
   --text: #17181b;
   --text-2: #43474e;
   --muted: #6d727b;
-  --accent: #d98b00;
-  --accent-hover: #c47e00;
+  --accent: #1f5fd1;
+  --accent-hover: #1a52b5;
   --accent-text: #ffffff;
-  --accent-soft: rgba(217, 139, 0, 0.12);
-  --focus: rgba(217, 139, 0, 0.45);
+  --accent-soft: rgba(31, 95, 209, 0.12);
+  --focus: rgba(31, 95, 209, 0.45);
   --shadow: 0 10px 30px rgba(20, 22, 26, 0.12);
   color-scheme: light;
 }
@@ -672,7 +672,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .cp-pip:hover, .cp-pip:focus-visible { box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45), 0 0 0 2px var(--accent); }
 .cp-pip > * { pointer-events: none; }
 .cp-pip .routemap .legend, .cp-pip .routemap .credit { display: none; }
-:root:not([data-theme="light"]) .routemap { background: #22322a; }
+:root:not([data-theme="light"]) .routemap { background: #0a1222; }
 :root:not([data-theme="light"]) .routemap .state { color: #98989d; }
 :root:not([data-theme="light"]) .routemap .legend { color: #f2f2f7; background: rgba(44, 44, 46, 0.92); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
 :root:not([data-theme="light"]) .routemap .credit { color: #98989d; background: rgba(44, 44, 46, 0.85); }
@@ -1337,3 +1337,25 @@ html.phone .ail-tick { width: 28px; height: 28px; }
 .notes .notes-h1 { font-size: 15px; }
 .notes .notes-h2 { font-size: 14px; }
 .notes > :last-child { margin-bottom: 0; }
+
+
+/* ---- BlueOmsi: blue on black ---------------------------------------------------------- */
+.sidebar {
+  background: linear-gradient(180deg, #0b1838 0%, #060a14 38%, #04060b 100%);
+  border-right: 1px solid #13203d;
+}
+.brand { padding-bottom: 20px; margin-bottom: 6px; border-bottom: 1px solid #13203d; }
+.brand img { width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 0 18px rgba(47, 123, 255, 0.45); }
+.brand b { color: #ffffff; letter-spacing: 0.01em; text-transform: uppercase; font-size: 16px; }
+.brand b::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%;
+  background: #2f7bff; box-shadow: 0 0 8px #2f7bff; vertical-align: middle; animation: bo-blink 1.6s infinite; }
+@keyframes bo-blink { 0%, 8%, 16%, 24% { opacity: 1; } 4%, 12%, 30%, 100% { opacity: 0.15; } }
+.nav-item { border-left: 3px solid transparent; }
+.nav-item.active { background: linear-gradient(90deg, rgba(47, 123, 255, 0.22), rgba(47, 123, 255, 0.04)); border-left-color: #2f7bff; }
+.nav-item:hover { background: rgba(47, 123, 255, 0.10); }
+.card { border: 1px solid #111d36; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+.page-head h1 { background: linear-gradient(90deg, #ffffff, #8db8ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.page-head { padding-bottom: 14px; border-bottom: 1px solid #111a2e; }
+:root[data-theme="light"] .sidebar { background: linear-gradient(180deg, #102552 0%, #0a1328 100%); }
+:root[data-theme="light"] .sidebar, :root[data-theme="light"] .sidebar .nav-item, :root[data-theme="light"] .sidebar .nav-title { color: #d7e3ff; }
+:root[data-theme="light"] .page-head h1 { background: none; color: #0a1328; }

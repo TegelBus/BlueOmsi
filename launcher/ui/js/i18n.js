@@ -24,7 +24,7 @@ window.missingTexts = () => [...missing].sort();
  * text becomes it, but for links and repository names (openOMSI-org/...) and `.openomsi`. */
 export const PRODUCT = 'BlueOmsi';
 export const brand = (s) =>
-  typeof s === 'string' ? s.replace(/(^|[^\/\-.])openOMSI(?![-\/])/g, `$1${PRODUCT}`) : s;
+  typeof s === 'string' ? s.replace(/(^|[^\/\-.\\])openOMSI(?![-\/\\])/g, `$1${PRODUCT}`) : s;
 
 export function t(text, vars) {
   if (lang && text && !(text in table)) missing.add(text);
@@ -98,4 +98,47 @@ export function plainText(root) {
       else m.addedNodes.forEach(fix);
     }
   }).observe(root, { childList: true, subtree: true, characterData: true });
+}
+
+// Every text the launcher shows - also those not asked through t() (release notes, names
+// from the game, error texts) - carries the product's name: a watch on the page swaps
+// "openOMSI" in its text and in titles, placeholders and alt texts as they appear.
+const BRANDED = ['title', 'placeholder', 'alt', 'aria-label'];
+function brandAttrs(el) {
+  for (const a of BRANDED) {
+    const v = el.getAttribute(a);
+    if (v && v.includes('openOMSI')) el.setAttribute(a, brand(v));
+  }
+}
+function brandNode(root) {
+  if (root.nodeType === Node.TEXT_NODE) {
+    if (root.nodeValue.includes('openOMSI')) root.nodeValue = brand(root.nodeValue);
+    return;
+  }
+  if (root.nodeType !== Node.ELEMENT_NODE) return;
+  brandAttrs(root);
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (n.nodeValue.includes('openOMSI')) n.nodeValue = brand(n.nodeValue);
+  }
+  root.querySelectorAll(BRANDED.map((a) => `[${a}*="openOMSI"]`).join(',')).forEach(brandAttrs);
+}
+
+if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+  const start = () => {
+    brandNode(document.body);
+    if (document.title.includes('openOMSI')) document.title = brand(document.title);
+    new MutationObserver((list) => {
+      for (const m of list) {
+        if (m.type === 'characterData') brandNode(m.target);
+        else if (m.type === 'attributes') brandNode(m.target);
+        else m.addedNodes.forEach(brandNode);
+      }
+    }).observe(document.body, {
+      subtree: true, childList: true, characterData: true,
+      attributes: true, attributeFilter: ['title', 'placeholder', 'alt', 'aria-label'],
+    });
+  };
+  if (document.body) start();
+  else document.addEventListener('DOMContentLoaded', start);
 }

@@ -319,7 +319,7 @@ fn panel(s: &Settings) -> Panel {
     Panel {
         anchor: ui::Anchor::Center,
         width: 360.0,
-        accent: Some(Rgba([232, 160, 48, 255])),
+        accent: Some(Rgba([47, 123, 255, 255])),
         draggable: true,
         children,
         ..Panel::default()

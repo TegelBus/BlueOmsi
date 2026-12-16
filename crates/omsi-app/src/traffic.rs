@@ -7,6 +7,11 @@
 //! (`crate::view_sync::traffic_audio`).
 
 mod control;
+
+/// A plugin asked the traffic to make way for the player's vehicle as for one with lights
+/// and siren (`traffic.set_priority`), whatever its script's `TrafficPriority` says.
+pub static PLUGIN_PRIORITY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 mod mirror;
 mod parked;
 mod population;

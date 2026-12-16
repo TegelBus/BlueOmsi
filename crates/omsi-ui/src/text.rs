@@ -65,6 +65,17 @@ fn substitute(c: char) -> char {
 /// macOS stores file names: "Eiseska\u{308}lte.owt") as the one letter Inter draws - the
 /// mark alone was a box after a plain "a" in the launcher's weather list.
 pub fn composed(text: &str) -> std::borrow::Cow<'_, str> {
+    // (BlueOmsi: every text the game draws shows its own name, whatever wrote it)
+    if text.contains("openOMSI") {
+        return match crate::i18n::brand(std::borrow::Cow::Borrowed(text)) {
+            std::borrow::Cow::Owned(b) => std::borrow::Cow::Owned(composed_raw(&b).into_owned()),
+            std::borrow::Cow::Borrowed(_) => composed_raw(text),
+        };
+    }
+    composed_raw(text)
+}
+
+fn composed_raw(text: &str) -> std::borrow::Cow<'_, str> {
     if !text.chars().any(|c| ('\u{300}'..='\u{36f}').contains(&c)) {
         return std::borrow::Cow::Borrowed(text);
     }

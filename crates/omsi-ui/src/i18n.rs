@@ -102,7 +102,8 @@ pub fn brand(text: Cow<'_, str>) -> Cow<'_, str> {
         let before = rest[..i].chars().last();
         let linked = after.starts_with('-')
             || after.starts_with('/')
-            || matches!(before, Some('/') | Some('-') | Some('.'));
+            || after.starts_with('\\')
+            || matches!(before, Some('/') | Some('-') | Some('.') | Some('\\'));
         out.push_str(&rest[..i]);
         out.push_str(if linked { "openOMSI" } else { PRODUCT });
         rest = after;

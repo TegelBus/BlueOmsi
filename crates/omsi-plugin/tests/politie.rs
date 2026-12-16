@@ -22,7 +22,7 @@ fn no_errors(g: &Game) {
     let errors: Vec<&String> = g
         .messages
         .iter()
-        .filter(|m| m.starts_with("Lua plugin"))
+        .filter(|m| m.starts_with("Lua plugin") || m.starts_with("Politie"))
         .collect();
     assert!(errors.is_empty(), "{errors:?}");
 }
@@ -83,7 +83,7 @@ fn the_police_mod_goes_on_duty_takes_a_call_and_stops_a_car() {
         "{:?}",
         g.log.borrow()
     );
-    p.ui.borrow_mut().click(owner, "meldkamer", Some("check"));
+    p.ui.borrow_mut().click(owner, "meldkamer", Some("plate"));
     p.frame(&mut g);
     p.ui.borrow_mut().click(owner, "meldkamer", Some("release"));
     p.frame(&mut g);
@@ -138,4 +138,88 @@ end
         p.frame(&mut g);
     }
     assert!(g.messages.iter().any(|m| m == "props ok"), "{:?}", g.messages);
+}
+
+#[test]
+fn the_police_mod_on_foot_with_priority_and_backup() {
+    let (mut p, _d) = load();
+    let mut g = Game::new();
+    p.frame(&mut g);
+    let owner = p.ui.borrow().panels()[0].owner;
+    ctrl(&mut p, &mut g, "KeyD");
+    // priority and backup from the panel (the fake game has neither: a message, no error)
+    p.ui.borrow_mut().click(owner, "meldkamer", Some("prio"));
+    p.frame(&mut g);
+    p.ui.borrow_mut().click(owner, "meldkamer", Some("backup"));
+    p.frame(&mut g);
+    assert!(toasted(&p, "geen eenheid"), "backup without a car");
+    // out of the vehicle: on foot, the panel and the keys still work
+    g.vehicle = false;
+    g.view = "ego".into();
+    for _ in 0..6 {
+        p.frame(&mut g);
+    }
+    ctrl(&mut p, &mut g, "KeyK");
+    ctrl(&mut p, &mut g, "KeyS");
+    assert!(toasted(&p, "Stap eerst in"), "a stop needs the vehicle");
+    // a call comes and is taken on foot
+    let mut offered = false;
+    for _ in 0..3700 {
+        p.frame(&mut g);
+        if toasted(&p, "Melding 10") {
+            offered = true;
+            break;
+        }
+    }
+    assert!(offered);
+    ctrl(&mut p, &mut g, "KeyA");
+    for _ in 0..4 {
+        p.frame(&mut g);
+    }
+    no_errors(&g);
+    ctrl(&mut p, &mut g, "KeyD");
+    no_errors(&g);
+    p.finalize();
+}
+
+#[test]
+fn a_near_call_is_staged_and_marked_without_errors() {
+    let d = dir("politie-near");
+    let from = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/politie"));
+    std::fs::create_dir_all(d.join("politie/data")).unwrap();
+    for f in std::fs::read_dir(from).unwrap().flatten() {
+        if f.path().is_file() {
+            std::fs::copy(f.path(), d.join("politie").join(f.file_name())).unwrap();
+        }
+    }
+    // calls close by (100-200 m), many an hour: the call is staged as soon as it is taken
+    std::fs::write(
+        d.join("politie/data/settings.json"),
+        r#"{"min_dist": 100, "max_dist": 200, "rate": 30}"#,
+    )
+    .unwrap();
+    let mut p = Plugins::load(&[d], &HostConfig::default());
+    let mut g = Game::new();
+    p.frame(&mut g);
+    ctrl(&mut p, &mut g, "KeyD");
+    for round in 0..6 {
+        let mut offered = false;
+        for _ in 0..3700 {
+            p.frame(&mut g);
+            if p.ui.borrow().toasts().iter().any(|t| t.title.as_deref().is_some_and(|s| s.starts_with("Melding 10")) && !t.text.contains("afgesloten")) {
+                offered = true;
+                break;
+            }
+        }
+        assert!(offered, "round {round}");
+        ctrl(&mut p, &mut g, "KeyA");
+        for _ in 0..30 {
+            p.frame(&mut g);
+        }
+        no_errors(&g);
+        let owner = p.ui.borrow().panels()[0].owner;
+        p.ui.borrow_mut().click(owner, "meldkamer", Some("drop"));
+        p.frame(&mut g);
+    }
+    no_errors(&g);
 }

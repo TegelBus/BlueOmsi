@@ -375,6 +375,20 @@ pub static FNS: &[ApiFn] = &[
         }
     ),
     def!(
+        "traffic.set_priority",
+        "traffic",
+        [p("on", "bool")],
+        "boolean",
+        "The traffic makes way for the player's vehicle as for an emergency vehicle with lights and siren (a corridor, junctions kept for it), whatever its own script says, until `traffic.set_priority(false)`. For a police or ambulance mod whose cars lack the `TrafficPriority` variable.",
+        NEW,
+        TrafficWrite,
+        false,
+        |c, a| {
+            let on = a.get(0).truthy();
+            Ok::<_, ApiError>(c.io().traffic_set_priority(on))
+        }
+    ),
+    def!(
         "traffic.spawn_on_trip",
         "traffic",
         [

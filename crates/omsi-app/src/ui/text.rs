@@ -325,9 +325,9 @@ impl TextCache {
             2 => vec![235, 238, 242, 255],
             // an opaque panel as designed (translucent dark panels show the sky through
             // them), unless the opacity setting asks for less
-            3 => vec![22, 22, 22, 255],
+            3 => vec![8, 13, 26, 255],
             // the chosen line: the interface's accent
-            4 => vec![232, 160, 48, 255],
+            4 => vec![47, 123, 255, 255],
             // a line the mouse is over, the next stop
             5 => vec![255, 255, 255, 28],
             // a hairline between groups (the card's border colour)
