@@ -121,11 +121,16 @@ end
 -- where the player is: in a vehicle, or on foot (the walking camera)
 
 local function me()
+  -- walking: the walking camera ("ego") is where the player is, even while the game still
+  -- counts the bus as theirs
+  local cam = omsi.camera and omsi.camera.get()
+  if cam and cam.x and (cam.view == "ego" or not omsi.has_vehicle()) then
+    return cam.x, cam.y, cam.z, cam.yaw or 0, true
+  end
   if omsi.has_vehicle() then
     local x, y, z, h = omsi.position()
     if x then return x, y, z, h, false end
   end
-  local cam = omsi.camera and omsi.camera.get()
   if cam and cam.x then return cam.x, cam.y, cam.z, cam.yaw or 0, true end
   return nil
 end
@@ -146,6 +151,25 @@ local function dist_to(px, py)
   local x, y = me()
   if not x then return nil end
   return dist(x, y, px, py)
+end
+
+-- How far the player is from the body of AI car `car` (0 inside it): its box, as
+-- traffic.list gives it, round the box's own middle.
+local function dist_to_car(car)
+  local x, y = me()
+  if not x or not car then return nil end
+  local b = car.bounding_box or {}
+  local hw, hl = (b.width or 1.8) / 2, (b.length or 4.5) / 2
+  local h = math.rad(b.heading or car.heading or 0)
+  local fx, fy = math.sin(h), math.cos(h)
+  local rx, ry = fy, -fx
+  local mx = car.x + rx * (b.cx or 0) + fx * (b.cy or 0)
+  local my = car.y + ry * (b.cx or 0) + fy * (b.cy or 0)
+  local dx, dy = x - mx, y - my
+  local along, side = dx * fx + dy * fy, dx * rx + dy * ry
+  local ox = math.max(math.abs(side) - hw, 0)
+  local oy = math.max(math.abs(along) - hl, 0)
+  return math.sqrt(ox * ox + oy * oy)
 end
 
 -- "rechtsvoor, 850 m": the direction of a point from the player, by the clock face.
@@ -467,8 +491,8 @@ local function call_car_near(c)
   for i, id in ipairs(c.spawned) do
     local car = omsi.traffic.get(id)
     if car then
-      local d = dist_to(car.x, car.y)
-      if d and d < 6 then return i, car end
+      local d = dist_to_car(car)
+      if d and d < 3 then return i, car end
     end
   end
   return nil
@@ -538,9 +562,9 @@ local function at_window()
   if not settings.need_foot then return true end
   if not on_foot() then return false end
   local car = omsi.traffic.get(st.id)
-  if not car then return false end
-  local d = dist_to(car.x, car.y)
-  return d ~= nil and d < 4.5
+  local d = dist_to_car(car)
+  st.foot_dist = d
+  return d ~= nil and d < 2.5
 end
 
 local function check_plate()
@@ -770,7 +794,10 @@ local function panel()
           size = 13, color = k.alcohol > 0.5 and RED or "#FFFFFF" }
         if k.wanted then rows[#rows + 1] = { type = "text", text = "SIGNALERING: bestuurder staat gesignaleerd!", size = 13, color = RED, weight = "bold" } end
       elseif st.plate_checked and settings.need_foot then
-        rows[#rows + 1] = small(at_window() and "Je staat bij het portier." or "Stap uit en loop naar het portier van de bestuurder.")
+        local here = at_window()
+        rows[#rows + 1] = small(here and "Je staat bij het portier."
+          or (not on_foot() and "Stap uit en loop naar het portier van de bestuurder."
+          or ("Loop naar het portier" .. (st.foot_dist and string.format(" (nog %.1f m)", st.foot_dist) or "") .. ".")))
       end
       add({ type = "box", color = LIGHT, children = rows })
       if not st.plate_checked then add(btn("plate", "Kenteken bevragen", "search", nil, settings.key_check)) end
