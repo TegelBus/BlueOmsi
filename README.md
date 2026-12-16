@@ -39,6 +39,16 @@ situation to identify and search them. Points for calls, stops, fines and arrest
 ranks from Cadet to Chief Inspector. Now and then a driver does not stop: a pursuit, ended by
 boxing the car in (stay close while it slows down). A marker on the screen shows where to go.
 
+Ambulances and tow trucks drive in with lights to collisions (or on request from the panel).
+Other units patrol the streets and talk on the radio; going off duty shows a shift report. The
+navigator routes you to each call. Calls include collisions, breakdowns, roadworks, traffic and
+DUI checks, speeding complaints, disturbances, suspicious people, shoplifting, stolen vehicles
+(ANPR), missing persons and road rage; the unit chosen in the launcher (Emergency Response,
+Traffic Police, Community Policing) decides which come.
+
+The launcher opens on the **Shift** screen: choose the area, the unit, the vehicle and the
+shift, and press START SHIFT.
+
 Plugins are off on a fresh install: in the launcher, **Settings → General**, switch off
 **Disable plugins**.
 
