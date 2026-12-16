@@ -330,6 +330,32 @@ local KINDS = {
     outcomes = { { id = "nothing", text = "Nothing found, sent away", pay = 20, points = 6 },
                  { id = "aanhouding", text = "Person arrested", pay = 80, points = 18, arrest = true } },
   },
+  {
+    id = "winkel", title = "Shoplifting", prio = 2, weight = 2,
+    text = "Store detective holding a shoplifter, %s.",
+    person = { find = { "stolen goods", "stolen goods", "stolen goods", "nothing" } },
+    outcomes = { { id = "boete", text = "Fine and store ban", pay = 40, points = 10, fine = 150 },
+                 { id = "aanhouding", text = "Person arrested", pay = 70, points = 15, arrest = true } },
+  },
+  {
+    id = "letsel", title = "Injury collision", prio = 1, weight = 1,
+    text = "Collision with injuries, %s. Ambulance requested.",
+    stage = function(c) c.cars = { { offset = 0 }, { offset = 6 } }; c.triangles = true; c.blue = true; c.ambulance = true end,
+    statements = 2,
+    outcomes = { { id = "pv", text = "Official report filed, injured taken to hospital", pay = 80, points = 20, tow = true } },
+  },
+  {
+    id = "gestolen", title = "Stolen vehicle (ANPR hit)", prio = 1, weight = 2,
+    text = "Number plate camera hit on a stolen vehicle near %s. Find it and stop it.",
+    target = true,
+    outcomes = { { id = "aanhouding", text = "Driver arrested, vehicle seized", pay = 90, points = 22, arrest = true } },
+  },
+  {
+    id = "alcohol", title = "DUI checkpoint", prio = 3, weight = 1,
+    text = "Set up an alcohol check on %s. Breath-test 3 drivers.",
+    goal = { tests = 3 },
+    outcomes = { { id = "klaar", text = "Alcohol check completed", pay = 45, points = 14 } },
+  },
 }
 
 local function pick_kind()
@@ -366,6 +392,22 @@ local function offer_call()
     statements = {}, person = nil,
   }
   if k.stage then k.stage(c) end
+  if k.target then
+    -- a real car of the traffic, somewhere between the distances asked
+    local x, y = me()
+    local pool = {}
+    for _, car in ipairs(omsi.traffic.list(settings.max_dist) or {}) do
+      local d = dist(x, y, car.x, car.y)
+      if car.kind == "car" and d > math.min(250, settings.min_dist) and not (S.backup and car.id == S.backup.id) then
+        pool[#pool + 1] = car
+      end
+    end
+    if #pool == 0 then call_no = call_no - 1; schedule_next(); return end
+    local car = pool[math.random(#pool)]
+    c.target_id, c.target_plate = car.id, names.plate()
+    c.x, c.y = car.x, car.y
+    c.text = string.format(k.text, street) .. " Plate " .. c.target_plate .. ", " .. (car.name or "car") .. "."
+  end
   S.offer = c
   toast(string.format("%s - %s\n%s", prio_code(k), k.title, c.text), "Call " .. c.no, k.prio == 1 and RED or BLUE)
   sound(k.prio == 1 and "a1.wav" or "dispatch.wav")
@@ -441,6 +483,17 @@ local function stage(c)
       if HAS_STOP then omsi.traffic.pull_over(id) end
     end
   end
+  if c.ambulance then
+    for _, model in ipairs({ "Krankenwagen", "RTW", "Ambulance", "Ambulanz" }) do
+      local id = omsi.traffic.spawn({ x = c.x, y = c.y - 14, z = z }, { model = model, speed = 0 })
+      if id then
+        c.spawned[#c.spawned + 1] = id
+        if HAS_STOP then omsi.traffic.pull_over(id) end
+        pcall(omsi.set_other_var, id, "TrafficPriority", 1)
+        break
+      end
+    end
+  end
   if c.kind.person and omsi.people and omsi.people.spawn then
     -- someone on the walkway beside the road
     local lane = omsi.map.lane(c.x, c.y)
@@ -509,6 +562,8 @@ local function call_ready(c)
     if n < math.min(c.kind.statements, #c.spawned) then return false end
   end
   if c.person and not c.person.identified and not c.person.gone then return false end
+  if c.target_id and not c.caught then return false end
+  if g and g.tests and (c.tests or 0) < g.tests then return false end
   return true
 end
 
@@ -535,6 +590,14 @@ local function stop_car()
     speed = car.speed, plate_checked = nil, checked = nil, fined = 0, at = S.t,
   }
   if S.laser and S.laser.id == car.id then S.stop.measured = S.laser end
+  local c = S.call
+  if c and c.target_id == car.id then
+    c.caught, c.arrived = true, true
+    S.stop.plate = c.target_plate
+    S.stop.plate_checked = { apk = true, insured = false, stolen = true, owner = names.person().name }
+    props.clear("call" .. c.no .. "_m")
+    toast("You stopped the stolen vehicle " .. c.target_plate .. ". Arrest the driver.", "Call " .. c.no, RED)
+  end
   S.status = "Busy"
   note("Traffic stop " .. S.stop.plate)
   toast("Follow me! " .. S.stop.plate .. " (" .. S.stop.model .. ") is pulling over.", "Traffic stop", LIGHT)
@@ -585,6 +648,11 @@ local function check_driver()
   end
   local r = st.checked_base or names.check()
   if st.plate_checked then r.apk, r.insured = st.plate_checked.apk, st.plate_checked.insured end
+  -- at a DUI checkpoint one in eight has had a drink
+  if S.call and S.call.kind.goal and S.call.kind.goal.tests then
+    S.call.tests = (S.call.tests or 0) + 1
+    if r.alcohol == 0 and math.random() < 0.125 then r.alcohol = math.random(25, 120) / 100 end
+  end
   st.checked = r
 end
 
@@ -721,6 +789,8 @@ local function panel()
       local g = c.kind.goal
       if g and g.stops then lines[#lines + 1] = small(string.format("Traffic stops: %d / %d", c.stops, g.stops), "#FFFFFF") end
       if g and g.lasers then lines[#lines + 1] = small(string.format("Measurements: %d / %d", c.lasers, g.lasers), "#FFFFFF") end
+      if g and g.tests then lines[#lines + 1] = small(string.format("Breath tests: %d / %d", c.tests or 0, g.tests), "#FFFFFF") end
+      if c.target_id and not c.caught then lines[#lines + 1] = small("Follow the marker and stop the vehicle (" .. keyname(settings.key_stop) .. ").", "#FFFFFF") end
       if c.arrived and c.stay_left and c.stay_left > 0 then
         lines[#lines + 1] = small(string.format("Working on scene... %d s", math.ceil(c.stay_left)), "#FFFFFF")
       end
@@ -908,8 +978,9 @@ omsi.on("ui_click", function(p, el)
     earn(8, 50)
     toast(S.stop.driver.name .. " has been arrested and is taken to the station.", "Arrest", RED)
     local id = S.stop.id
-    release_car("aangehouden")
+    release_car("arrested")
     omsi.traffic.remove(id)   -- the car is towed away
+    if S.call and S.call.target_id == id then finish(S.call.kind.outcomes[1]) end
   elseif el == "release" then release_car()
   end
   panel()
@@ -930,10 +1001,21 @@ local function tick()
     schedule_next()
   end
   local c = S.call
+  if c and c.target_id and not c.caught then
+    local car = omsi.traffic.get(c.target_id)
+    if car then
+      c.x, c.y = car.x, car.y
+    else
+      note("Call " .. c.no .. ": vehicle lost")
+      toast("The stolen vehicle is out of sight. Call closed.", "Call " .. c.no)
+      clear_call(c); S.call = nil; S.status = "Available"; schedule_next()
+      c = nil
+    end
+  end
   if c then
     local _, d = direction(c.x, c.y)
-    if d and not c.staged and d < 350 then stage(c) end
-    if d and not c.arrived and d < 40 and (on_foot() or (omsi.speed() or 0) < 15) then
+    if d and not c.staged and not c.target_id and d < 350 then stage(c) end
+    if d and not c.arrived and not c.target_id and d < 40 and (on_foot() or (omsi.speed() or 0) < 15) then
       c.arrived = true
       if settings.auto_status then S.status = "On scene" end
       if S.priority then set_priority(false) end
