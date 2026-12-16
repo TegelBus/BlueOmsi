@@ -17,17 +17,17 @@ const UNITS = [
   {
     id: 'Emergency Response', icon: 'alert', title: 'Emergency Response',
     text: 'First on scene for everything: collisions, disturbances, pursuits, stolen vehicles.',
-    calls: ['Collisions', 'Disturbances', 'Pursuits', 'Stolen vehicles', 'Shoplifting'],
+    calls: ['Collisions', 'Disturbances', 'Pursuits', 'Stolen vehicles', 'Shoplifting', 'Missing persons'],
   },
   {
     id: 'Traffic Police', icon: 'speed', title: 'Traffic Police',
     text: 'The road is yours: speed checks, DUI checkpoints, breakdowns and every collision.',
-    calls: ['Speed checks', 'DUI checkpoints', 'Collisions', 'Stolen vehicles', 'Roadworks'],
+    calls: ['Speed checks', 'DUI checkpoints', 'Collisions', 'Stolen vehicles', 'Road rage', 'Roadworks'],
   },
   {
     id: 'Community Policing', icon: 'user', title: 'Community Policing',
     text: 'Know the neighbourhood: disturbances, suspicious people, shoplifters, traffic checks.',
-    calls: ['Disturbances', 'Suspicious people', 'Shoplifting', 'Traffic checks'],
+    calls: ['Disturbances', 'Suspicious people', 'Shoplifting', 'Missing persons', 'Traffic checks'],
   },
 ];
 

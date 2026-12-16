@@ -469,6 +469,21 @@ local KINDS = {
     outcomes = { { id = "aanhouding", text = "Driver arrested, vehicle seized", pay = 90, points = 22, arrest = true } },
   },
   {
+    id = "vermist", title = "Missing person", prio = 2, weight = 1,
+    text = "An elderly man with dementia has wandered off, last seen %s. Search the area on foot.",
+    person = { find = { "nothing" } }, missing = true,
+    outcomes = { { id = "gevonden", text = "Missing person found and brought home", pay = 60, points = 18 } },
+  },
+  {
+    id = "ruzie", title = "Road rage", prio = 2, weight = 1,
+    text = "Two drivers fighting after a near miss, %s.",
+    stage = function(c) c.cars = { { offset = 0 }, { offset = 6 } } end,
+    statements = 2,
+    outcomes = { { id = "waarschuwing", text = "Both drivers warned", pay = 25, points = 8 },
+                 { id = "bon", text = "Ticket for dangerous driving", pay = 35, points = 10, fine = 260 },
+                 { id = "aanhouding", text = "Driver arrested for assault", pay = 70, points = 15, arrest = true } },
+  },
+  {
     id = "alcohol", title = "DUI checkpoint", prio = 3, weight = 1,
     text = "Set up an alcohol check on %s. Breath-test 3 drivers.",
     goal = { tests = 3 },
@@ -478,8 +493,8 @@ local KINDS = {
 
 -- The calls each unit gets (Emergency Response: all of them).
 local UNIT_CALLS = {
-  ["Traffic Police"] = { ongeval = true, pech = true, wegwerk = true, controle = true, snelheid = true, letsel = true, gestolen = true, alcohol = true },
-  ["Community Policing"] = { overlast = true, verdacht = true, winkel = true, controle = true, pech = true },
+  ["Traffic Police"] = { ongeval = true, pech = true, wegwerk = true, controle = true, snelheid = true, letsel = true, gestolen = true, alcohol = true, ruzie = true },
+  ["Community Policing"] = { overlast = true, verdacht = true, winkel = true, controle = true, pech = true, vermist = true },
 }
 
 local function pick_kind(no_target)
@@ -642,11 +657,16 @@ local function stage(c)
     -- someone on the walkway beside the road
     local lane = omsi.map.lane(c.x, c.y)
     local px, py = c.x + 4, c.y + 2
+    if c.kind.missing then
+      local a = math.random() * math.pi * 2
+      local r = 40 + math.random() * 80
+      px, py = c.x + math.sin(a) * r, c.y + math.cos(a) * r
+    end
     local id = omsi.people.spawn({ x = px, y = py, z = z, heading = 0 }, { x = px, y = py, z = z })
     if id then
       local who = names.person()
       c.person = { id = id, who = who, x = px, y = py, identified = false, searched = false,
-        find = c.kind.person.find[math.random(#c.kind.person.find)], refuses = math.random() < 0.12 }
+        find = c.kind.person.find[math.random(#c.kind.person.find)], refuses = not c.kind.missing and math.random() < 0.12 }
     end
     local _ = lane
   end
@@ -1107,13 +1127,18 @@ local function panel()
               size = 13, color = p.find == "nothing" and "#FFFFFF" or RED }
           end
         else
-          rows[#rows + 1] = small(pd and pd < 4 and on_foot() and "Talk to the person." or
-            ("Someone is waiting at the call" .. (pd and (", " .. fmt_dist(pd)) or "") .. ". Walk over to them."))
+          if c.kind.missing then
+            rows[#rows + 1] = small(pd and pd < 4 and on_foot() and "That is him. Talk to him." or
+              (pd and pd < 40 and "Someone fitting the description is close by." or "Search the area on foot (some 150 m round the marker)."))
+          else
+            rows[#rows + 1] = small(pd and pd < 4 and on_foot() and "Talk to the person." or
+              ("Someone is waiting at the call" .. (pd and (", " .. fmt_dist(pd)) or "") .. ". Walk over to them."))
+          end
         end
         add({ type = "box", color = BLUE, children = rows })
         if pd and pd < 4 and on_foot() then
           if not p.identified then add(btn("p_id", "Talk and ask for ID", "badge", nil, settings.key_check)) end
-          if p.identified and not p.searched then add(btn("p_search", "Search", "back_hand")) end
+          if p.identified and not p.searched and not c.kind.missing then add(btn("p_search", "Search", "back_hand")) end
         end
       end
       local here_car = c.arrived and call_car_near(c)
@@ -1123,6 +1148,7 @@ local function panel()
         for i, o in ipairs(c.kind.outcomes) do
           local ok = true
           if o.arrest and c.person and not (c.person.refuses or (c.person.searched and c.person.find ~= "nothing")) then ok = false end
+          if c.kind.missing and o.id ~= "gevonden" then ok = false end
           if ok then add(btn("out" .. i, o.text, "check_circle")) end
         end
       end
@@ -1228,8 +1254,8 @@ local function hud()
     local car = omsi.traffic.get(S.stop.id)
     if car then tx, ty, label = car.x, car.y, S.stop.plate end
   elseif c and c.person and c.arrived and not c.person.identified then
-    local p = person_near(c)
-    if p then tx, ty, label = p.x, p.y, "Person" end
+    local p, pd = person_near(c)
+    if p and (not c.kind.missing or (pd and pd < 40)) then tx, ty, label = p.x, p.y, "Person" end
   elseif c and not c.arrived then
     tx, ty, label = c.x, c.y, "Call " .. c.no
   end
