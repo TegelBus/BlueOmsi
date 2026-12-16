@@ -40,38 +40,76 @@ const GROUPS = [
 ];
 
 const PAGES = [...GROUPS.flatMap(([, pages]) => pages), ['profile', 'Profile', 'user', ProfilePage], ['drive', 'Drive', 'bus', DrivePage], ['depot', 'Depot', 'garage', DepotPage], ['timetable', 'Timetable', 'clock', TimetablePage]];
+// (the shift screen first: it is where the launcher opens)
+PAGES.sort((a, b) => (a[0] === 'shift' ? -1 : b[0] === 'shift' ? 1 : 0));
 
-function Sidebar() {
+// BlueOmsi's shell: a command bar on top (badge, tabs, officer), a status strip below - a
+// police terminal rather than a sidebar.
+const TABS = [
+  ['shift', 'Shift', 'shield', ShiftPage],
+  ['multiplayer', 'Patrol together', 'users', MultiplayerPage],
+  ['games', 'Active', 'gamepad', GamesPage],
+  ['mods', 'Mods', 'puzzle', ModsPage],
+  ['plugins', 'Plugins', 'power', PluginsPage],
+  ['addons', 'Add-ons', 'globe', AddonsPage],
+];
+const TOOLS = [
+  ['settings', 'Settings', 'sliders', SettingsPage],
+  ['controls', 'Controls', 'keyboard', ControlsPage],
+  ['setup', 'Setup', 'folder', SetupPage],
+  ['tutorials', 'Tutorials', 'book', TutorialsPage],
+  ['troubleshoot', 'Troubleshooting', 'alert', TroubleshootPage],
+];
+
+function CommandBar() {
   const s = useStore();
   const running = s.poll.instances?.length || 0;
   const installing = s.poll.jobs?.filter(jobRunning).length || 0;
+  const issues = problems(s).length;
   const p = s.profile;
   const name = s.config?.profile || '';
-  const [icons, setIcons] = useState(() => remembered('sidebar', window.innerWidth < 1380 ? 'icons' : 'full') === 'icons');
-  const flip = () => {
-    setIcons(!icons);
-    remember('sidebar', icons ? 'full' : 'icons');
-  };
-  return html`<nav class=${'sidebar' + (icons ? ' icons' : '')}>
-    <div class="brand"><img src="logo.svg" alt="" /><div><b>BlueOmsi</b><small>${t('Launcher')} ${s.boot?.version || ''}</small></div></div>
-    ${GROUPS.map(([title, pages]) => html`<div class="nav-group" role="group" aria-label=${t(title)}>
-      <div class="nav-title">${t(title)}</div>
-      ${pages.map(([id, label, icon]) => {
-        const count = id === 'games' ? running : id === 'mods' ? installing : id === 'troubleshoot' ? problems(s).length : 0;
-        return html`<button class=${'nav-item' + (s.page === id ? ' active' : '')} onClick=${() => set({ page: id })} title=${t(label)}>
-          <${Icon} name=${icon} /><span class="label">${t(label)}</span>${count > 0 && html`<span class="count">${count}</span>`}
+  return html`<header class="cmd-bar">
+    <div class="cmd-badge" onClick=${() => set({ page: 'shift' })}>
+      <img src="logo.svg" alt="" />
+      <div><b>BLUE<i>OMSI</i></b><small>${t('Precinct terminal')} · v${s.boot?.version || ''}</small></div>
+    </div>
+    <nav class="cmd-tabs">
+      ${TABS.map(([id, label, icon]) => {
+        const count = id === 'games' ? running : id === 'mods' ? installing : 0;
+        return html`<button class=${'cmd-tab' + (s.page === id ? ' on' : '')} onClick=${() => set({ page: id })}>
+          <${Icon} name=${icon} /><span>${t(label)}</span>${count > 0 && html`<em>${count}</em>`}
         </button>`;
       })}
-    </div>`)}
-    <div class="nav-fill"></div>
-    <button class="nav-item sidebar-toggle" onClick=${flip} title=${t(icons ? 'Expand the menu' : 'Collapse the menu')} aria-expanded=${!icons}>
-      <${Icon} name=${icons ? 'right' : 'left'} /><span class="label">${t('Collapse the menu')}</span>
-    </button>
-    <button class=${'driver-chip' + (s.page === 'profile' ? ' active' : '')} onClick=${() => set({ page: 'profile' })} title=${t('Profile')}>
-      <span class="avatar">${(name[0] || '?').toUpperCase()}</span>
-      <span class="who"><b>${name || t('No driver')}</b><span>${p ? t('Level {n}', { n: p.level }) : t('Choose a driver')}</span></span>
-    </button>
-  </nav>`;
+    </nav>
+    <div class="cmd-tools">
+      ${TOOLS.map(([id, label, icon]) => html`<button class=${'cmd-tool' + (s.page === id ? ' on' : '')} onClick=${() => set({ page: id })} title=${t(label)}>
+        <${Icon} name=${icon} />${id === 'troubleshoot' && issues > 0 && html`<em>${issues}</em>`}
+      </button>`)}
+      <button class=${'cmd-officer' + (s.page === 'profile' ? ' on' : '')} onClick=${() => set({ page: 'profile' })} title=${t('Profile')}>
+        <span class="cmd-avatar">${(name[0] || '?').toUpperCase()}</span>
+        <span><b>${name ? t('Ofc. {name}', { name }) : t('No officer')}</b><small>${p ? t('Service level {n}', { n: p.level }) : t('Choose a profile')}</small></span>
+      </button>
+    </div>
+  </header>`;
+}
+
+function StatusStrip() {
+  const s = useStore();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const running = s.poll.instances?.length || 0;
+  const pad = (n) => String(n).padStart(2, '0');
+  return html`<footer class="cmd-status">
+    <span class="ok"><i></i>${t('System online')}</span>
+    <span>${t('CH 1 · Dispatch')}</span>
+    <span>${running ? t('{n} unit(s) on patrol', { n: running }) : t('No units on patrol')}</span>
+    <span class="grow"></span>
+    <span class="mono">${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}</span>
+    <span class="mono clock">${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}</span>
+  </footer>`;
 }
 
 function Toasts() {
@@ -104,12 +142,13 @@ function App() {
   const page = PAGES.find((x) => x && x[0] === s.page) || PAGES[0];
   const Page = page[3];
   const resting = !s.boot?.selftest && s.settings?.launcher_rest !== false && s.poll.instances?.length > 0 && !focused;
-  return html`<div class="shell">
-    <${Sidebar} />
+  return html`<div class="shell bo-shell">
+    <${CommandBar} />
     <main class="main">
       <div class=${'page page-' + page[0]} key=${s.page} hidden=${resting}><${Page} /></div>
-      ${resting && html`<div class="splash resting"><${Icon} name="bus" size=${40} /><p>${t('The launcher rests while you drive, so that the game has the graphics card to itself. It is back as soon as the game ends.')}</p></div>`}
+      ${resting && html`<div class="splash resting"><${Icon} name="shield" size=${40} /><p>${t('The launcher rests while you drive, so that the game has the graphics card to itself. It is back as soon as the game ends.')}</p></div>`}
     </main>
+    <${StatusStrip} />
     <${GameEndDialogs} />
     <${UpdateDialog} />
     <${ChangelogDialog} />

@@ -37,6 +37,18 @@ const SHIFTS = [
   { id: 'night', title: 'Night shift', time: 23 * 60, hours: '23:00 - 07:00', icon: 'moon' },
 ];
 
+// what the radio says while you choose (made up, of course)
+const RADIO = [
+  ['17-04', 'on scene, minor collision, no injuries'],
+  ['DISPATCH', 'any unit near the station, shoplifter held by store detective'],
+  ['17-12', 'traffic stop completed, driver warned'],
+  ['DISPATCH', 'ANPR hit, stolen hatchback heading out of town'],
+  ['17-09', 'available again'],
+  ['DISPATCH', 'noise complaint, upstairs flat, second call'],
+  ['17-02', 'speed check finished, three tickets'],
+  ['DISPATCH', 'broken-down van blocking the right lane'],
+];
+
 const TRAFFIC = [['quiet', 'Quiet', 40], ['normal', 'Normal', 100], ['busy', 'Rush hour', 180]];
 
 const POLICE = /poli[zc]ei|police|politie|polis|polic[íi]a|gendarm|carabin|streif|funk|emergency|\bpol\b|swat/i;
@@ -56,7 +68,7 @@ async function tellPoliceMod(values) {
 }
 
 function Step({ n, title, hint, children, class: cls = '' }) {
-  return html`<section class=${'bo-step ' + cls}>
+  return html`<section class=${'bo-step ' + cls} data-code=${`SEC-0${n} / ${title.toUpperCase()}`}>
     <header><span class="bo-num">${n}</span><div><h2>${t(title)}</h2>${hint && html`<p>${t(hint)}</p>`}</div></header>
     ${children}
   </section>`;
@@ -114,6 +126,7 @@ export function ShiftPage() {
         <h1>${t('Ready for your shift?')}</h1>
         <p>${t('Pick your area and unit, grab a car, and dispatch will take it from there.')}</p>
       </div>
+      <div class="bo-ticker"><div>${RADIO.map(([who, what]) => html`<b>${who}</b>${t(what)}`)}</div></div>
       <label class="bo-callsign">
         <span>${t('Callsign')}</span>
         <input value=${callsign} maxlength="12" onInput=${(e) => setCallsign(e.target.value.toUpperCase())} />

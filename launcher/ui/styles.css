@@ -1470,3 +1470,108 @@ html.phone .ail-tick { width: 28px; height: 28px; }
 .bo-start:disabled { opacity: 0.6; cursor: default; transform: none; }
 .bo-start-glow { position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%); transform: translateX(-100%); animation: bo-sweep 2.6s infinite; }
 @keyframes bo-sweep { 60%, 100% { transform: translateX(100%); } }
+
+/* ======================================================================================
+   BlueOmsi: the precinct terminal. No sidebar: a command bar, a status strip, chamfered
+   panels over a faint grid - a police terminal, not a game launcher.
+   ====================================================================================== */
+:root {
+  --bo-cut: 14px;
+  --bo-line: #18284d;
+  --bo-glow: rgba(47, 123, 255, 0.45);
+  --radius: 2px;
+  --radius-sm: 2px;
+}
+.bo-shell { flex-direction: column; background:
+    linear-gradient(rgba(47, 123, 255, 0.035) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgba(47, 123, 255, 0.035) 1px, transparent 1px) 0 0 / 32px 32px,
+    radial-gradient(120% 80% at 50% -10%, #0c1a3a 0%, #04060b 60%); }
+.bo-shell .main { min-height: 0; }
+.bo-shell .page { padding: 22px 34px 30px; }
+
+/* the command bar */
+.cmd-bar { flex: none; display: flex; align-items: stretch; gap: 22px; height: 64px; padding: 0 18px;
+  background: linear-gradient(180deg, #08101f, #050912); border-bottom: 1px solid var(--bo-line);
+  box-shadow: 0 1px 0 rgba(47, 123, 255, 0.25), 0 8px 30px rgba(0, 0, 0, 0.5); position: relative; z-index: 3; }
+.cmd-bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px;
+  background: linear-gradient(90deg, transparent, #2f7bff 20%, #2f7bff 48%, #e04848 52%, #e04848 80%, transparent); opacity: 0.8; }
+.cmd-badge { display: flex; align-items: center; gap: 10px; cursor: pointer; padding-right: 18px; border-right: 1px solid var(--bo-line); }
+.cmd-badge img { width: 38px; height: 38px; filter: drop-shadow(0 0 10px var(--bo-glow)); }
+.cmd-badge b { display: block; font-size: 17px; font-weight: 900; letter-spacing: 0.18em; color: #fff; }
+.cmd-badge b i { font-style: normal; color: #4d90ff; }
+.cmd-badge small { display: block; font: 600 10px/1.2 ui-monospace, Consolas, monospace; color: #5f7299; letter-spacing: 0.12em; text-transform: uppercase; }
+.cmd-tabs { display: flex; align-items: stretch; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; }
+.cmd-tab { position: relative; display: flex; align-items: center; gap: 8px; padding: 0 16px; border: 0; background: transparent; color: #7f8eab;
+  font-size: 12.5px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
+.cmd-tab .icon { width: 17px; height: 17px; }
+.cmd-tab:hover { color: #dfe8ff; background: linear-gradient(180deg, transparent, rgba(47, 123, 255, 0.08)); }
+.cmd-tab.on { color: #fff; background: linear-gradient(180deg, transparent 20%, rgba(47, 123, 255, 0.22)); }
+.cmd-tab.on::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 3px; background: #2f7bff; box-shadow: 0 0 14px #2f7bff; }
+.cmd-tab em, .cmd-tool em { font-style: normal; min-width: 18px; height: 18px; padding: 0 5px; display: inline-grid; place-items: center; background: #e04848; color: #fff; font-size: 11px; letter-spacing: 0; clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%); }
+.cmd-tools { display: flex; align-items: center; gap: 4px; padding-left: 14px; border-left: 1px solid var(--bo-line); }
+.cmd-tool { position: relative; width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid transparent; background: transparent; color: #7f8eab; cursor: pointer;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+.cmd-tool:hover { color: #fff; background: #0f1a33; }
+.cmd-tool.on { color: #fff; background: #2f7bff; }
+.cmd-tool em { position: absolute; top: 1px; right: 0; }
+.cmd-officer { display: flex; align-items: center; gap: 10px; margin-left: 8px; padding: 6px 14px 6px 6px; border: 1px solid var(--bo-line); background: #070d1a; color: #cdd8ee; cursor: pointer; text-align: left;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
+.cmd-officer.on, .cmd-officer:hover { border-color: #2f7bff; }
+.cmd-avatar { width: 34px; height: 34px; display: grid; place-items: center; font-weight: 900; color: #fff; background: linear-gradient(135deg, #2f7bff, #12307a);
+  clip-path: polygon(50% 0, 100% 18%, 100% 62%, 50% 100%, 0 62%, 0 18%); }
+.cmd-officer b { display: block; font-size: 12.5px; color: #fff; }
+.cmd-officer small { display: block; font: 600 10.5px/1.2 ui-monospace, Consolas, monospace; color: #5f7299; text-transform: uppercase; letter-spacing: 0.08em; }
+
+/* the status strip */
+.cmd-status { flex: none; display: flex; align-items: center; gap: 22px; height: 30px; padding: 0 18px; border-top: 1px solid var(--bo-line);
+  background: #03050a; font: 700 10.5px/1 ui-monospace, Consolas, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: #4f6189; }
+.cmd-status .grow { flex: 1; }
+.cmd-status .ok { color: #3fbf86; display: flex; align-items: center; gap: 7px; }
+.cmd-status .ok i { width: 7px; height: 7px; border-radius: 50%; background: #3fbf86; box-shadow: 0 0 8px #3fbf86; animation: bo-pulse 2s infinite; }
+@keyframes bo-pulse { 50% { opacity: 0.35; } }
+.cmd-status .clock { color: #b9cdf7; font-size: 12px; }
+
+/* every page: chamfered panels, uppercase headings */
+.bo-shell .card, .bo-shell .notice, .bo-shell .dialog { border-radius: 0; border: 1px solid var(--bo-line); background: linear-gradient(180deg, #0a1224, #070c18);
+  clip-path: polygon(var(--bo-cut) 0, 100% 0, 100% calc(100% - var(--bo-cut)), calc(100% - var(--bo-cut)) 100%, 0 100%, 0 var(--bo-cut)); }
+.bo-shell .card-head h2 { text-transform: uppercase; letter-spacing: 0.12em; font-size: 13px; font-weight: 800; color: #8db8ff; }
+.bo-shell .page-head { border-bottom: 1px solid var(--bo-line); padding-bottom: 14px; }
+.bo-shell .page-head h1 { background: none; color: #fff; -webkit-text-fill-color: #fff; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 900; font-size: 24px; }
+.bo-shell .page-head h1::before { content: "// "; color: #2f7bff; }
+.bo-shell .btn { border-radius: 0; text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 800;
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px); }
+.bo-shell .btn.primary { background: linear-gradient(90deg, #1f5fd1, #2f7bff); box-shadow: none; }
+.bo-shell input, .bo-shell select, .bo-shell .select > button { border-radius: 0 !important; }
+
+/* ---- the shift screen as a briefing --------------------------------------------------- */
+.bo-shift { gap: 16px; padding-bottom: 0; }
+.bo-hero, .bo-step, .bo-go, .bo-unit, .bo-map, .bo-shiftcard, .bo-veh, .bo-seg, .bo-seg button, .bo-callsign input, .bo-vsearch input, .bo-big, .bo-chip, .bo-tags em, .bo-num, .bo-unit-icon {
+  border-radius: 0 !important; }
+.bo-hero, .bo-step, .bo-go { clip-path: polygon(var(--bo-cut) 0, 100% 0, 100% calc(100% - var(--bo-cut)), calc(100% - var(--bo-cut)) 100%, 0 100%, 0 var(--bo-cut)); }
+.bo-unit, .bo-shiftcard, .bo-map, .bo-start { clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
+.bo-chip { clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); padding: 5px 14px; }
+.bo-num { clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); width: 34px; height: 38px; }
+.bo-hero { padding: 30px 30px 22px; }
+.bo-hero h1 { text-transform: uppercase; letter-spacing: 0.04em; font-weight: 900; font-size: 32px; }
+.bo-step h2 { text-transform: uppercase; letter-spacing: 0.14em; font-size: 14px; font-weight: 900; }
+.bo-step { position: relative; }
+.bo-step::before { content: attr(data-code); position: absolute; top: 14px; right: 18px; font: 700 10px/1 ui-monospace, Consolas, monospace; color: #3a4d78; letter-spacing: 0.16em; }
+.bo-ticker { position: relative; overflow: hidden; height: 26px; margin-top: 14px; border-top: 1px solid #16264a; border-bottom: 1px solid #16264a; background: rgba(3, 6, 12, 0.7);
+  font: 700 11px/26px ui-monospace, Consolas, monospace; letter-spacing: 0.08em; color: #6fa3ff; white-space: nowrap; }
+.bo-ticker > div { display: inline-block; padding-left: 100%; animation: bo-ticker 60s linear infinite; }
+.bo-ticker b { color: #e04848; margin: 0 6px 0 28px; }
+@keyframes bo-ticker { to { transform: translateX(-100%); } }
+.bo-go { bottom: 0; margin-top: 2px; }
+.bo-start { font-size: 17px; letter-spacing: 0.22em; padding: 18px 46px; }
+.bo-hero { flex-wrap: wrap; }
+.bo-hero .bo-ticker { flex-basis: 100%; order: 3; margin: 6px -30px -22px; }
+.cmd-tab { padding: 0 12px; font-size: 12px; letter-spacing: 0.1em; }
+@media (max-width: 1500px) { .cmd-badge small { display: none; } }
+@media (max-width: 1350px) { .cmd-tab span { display: none; } .cmd-tab { padding: 0 14px; } .cmd-tab.on span { display: inline; } }
+.bo-start { border-radius: 0 !important; }
+/* the terminal everywhere: square corners, uppercase headings, mono for the small print */
+.bo-shell *:not(.cmd-status i):not(.avatar) { border-radius: 0 !important; }
+.bo-shell h1 { text-transform: uppercase; letter-spacing: 0.06em; font-weight: 900; }
+.bo-shell h2, .bo-shell h3 { letter-spacing: 0.02em; }
+.bo-shell .tabs button.active, .bo-shell [role="tab"][aria-selected="true"] { color: #fff; }
+.bo-shell .settings-nav, .bo-shell .settings-side { background: rgba(5, 8, 15, 0.7); }
