@@ -1,0 +1,174 @@
+# Builds BlueOmsi for Windows (x64) with its launcher and the police mod, and publishes it as
+# a GitHub release v<version> when run by hand (Actions -> BlueOmsi -> Run workflow), or on a
+# push to main when the commit message holds [release]. Other pushes only build and keep the
+# zip as a workflow artifact for 7 days.
+#
+# BlueOmsi is an independent fork of openOMSI (github.com/openOMSI-org/openOMSI), AGPL-3.0.
+#
+# Signed updates: the launcher installs only a release whose manifest is signed with the key
+# in crates/omsi-platform/src/updater/signed.rs. Its private half is the repository secret
+# BLUEOMSI_UPDATE_SIGNING_KEY (Settings -> Secrets and variables -> Actions). Without it a
+# release is still made, but the launcher's updater will not install it: download it yourself.
+name: BlueOmsi
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "*.md"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a release
+        type: boolean
+        default: true
+
+concurrency:
+  group: blueomsi-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    env:
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        shell: bash
+        run: |
+          version=$(sh scripts/version.sh)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "OPENOMSI_VERSION=$version" >> "$GITHUB_ENV"
+          echo "### BlueOmsi $version" >> "$GITHUB_STEP_SUMMARY"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ env.TARGET }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ env.TARGET }}
+          workspaces: |
+            . -> target
+            launcher/src-tauri -> target
+      - name: Build
+        shell: cmd
+        run: scripts\build-windows.cmd %TARGET%
+      # Microsoft's shader compiler for DirectX 12 (without it wgpu falls back to FXC)
+      - name: DirectX shader compiler
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R microsoft/DirectXShaderCompiler --pattern "dxc_*.zip" -D dxc
+          $zip = Get-ChildItem dxc/*.zip | Where-Object { $_.Name -notmatch "linux|pdb" } | Select-Object -First 1
+          Expand-Archive $zip.FullName -DestinationPath dxc/x
+          Copy-Item "dxc/x/bin/x64/dxcompiler.dll", "dxc/x/bin/x64/dxil.dll" dist/windows/
+      # ANGLE (OpenGL ES over Direct3D 11), as openOMSI ships it, checked by its SHA-256
+      - name: ANGLE (DirectX 11)
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANGLE_TAG: angle-8091-36b74e4dd4
+          ANGLE_SHA256: 1c0086155a17445110dd97400018ca6e72ea245ef178989b457720ee1fba3af5
+        run: |
+          gh release download $env:ANGLE_TAG -R openOMSI-org/angle-openomsi --pattern "*-windows-x64.zip" -D angle
+          $zip = Get-ChildItem angle/*.zip | Select-Object -First 1
+          $have = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLower()
+          if ($have -ne $env:ANGLE_SHA256) { throw "ANGLE zip: SHA-256 $have, expected $env:ANGLE_SHA256" }
+          Expand-Archive $zip.FullName -DestinationPath angle/x
+          $dir = Get-ChildItem angle/x -Directory | Select-Object -First 1
+          Copy-Item (Join-Path $dir.FullName "libEGL.dll"), (Join-Path $dir.FullName "libGLESv2.dll"), (Join-Path $dir.FullName "LICENSE-ANGLE.txt") dist/windows/
+      # The Visual C++ runtime beside the program, so it starts on a PC without the
+      # Redistributable
+      - name: Visual C++ runtime
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+          $dir = if ($crt) { $crt.FullName } else { "$env:SystemRoot\System32" }
+          foreach ($dll in "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll") {
+            Copy-Item (Join-Path $dir $dll) dist/windows/
+          }
+      # The police mod comes with the game
+      - name: Police mod
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/windows/plugins/politie | Out-Null
+          Copy-Item plugins/politie/*.lua dist/windows/plugins/politie/
+      - name: Package
+        shell: pwsh
+        run: |
+          # (the updater looks for openOMSI-<version>-windows-x64.zip: the name stays)
+          $name = "openOMSI-$env:OPENOMSI_VERSION-windows-x64"
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item README.md, LICENSE dist/windows/
+          python scripts/stage-notices.py dist/windows
+          Compress-Archive -Path dist/windows/* -DestinationPath "out/$name.zip"
+          Copy-Item "out/$name.zip" "out/BlueOmsi-$env:OPENOMSI_VERSION-windows-x64.zip"
+          Get-ChildItem out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlueOmsi-windows-x64
+          path: out/BlueOmsi-*.zip
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: out/openOMSI-*.zip
+          retention-days: 1
+
+  release:
+    needs: windows
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish) || contains(github.event.head_commit.message, '[release]') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.windows.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: BlueOmsi-windows-x64
+          path: out
+      - name: Signed manifest
+        env:
+          SIGNING_KEY: ${{ secrets.BLUEOMSI_UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::warning::no BLUEOMSI_UPDATE_SIGNING_KEY secret: the launcher will not install this release by itself"
+            exit 0
+          fi
+          m="out/openOMSI-$VERSION-manifest.json"
+          python3 -I scripts/release/make-manifest.py "$VERSION" out > "$m"
+          (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/key.pem")
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/key.pem" -in "$m" | od -An -tx1 | tr -d ' \n' > "$m.sig"
+          rm -f "$RUNNER_TEMP/key.pem"
+          # the signature must hold against the key the programs carry
+          key=$(grep -o 'UPDATE_KEY: &str = "[0-9a-f]*"' crates/omsi-platform/src/updater/signed.rs | cut -d'"' -f2)
+          printf '302a300506032b6570032100%s' "$key" | python3 -c "import sys,binascii;sys.stdout.buffer.write(binascii.unhexlify(sys.stdin.read().strip()))" > "$RUNNER_TEMP/update-key.der"
+          python3 -c "import sys,binascii;sys.stdout.buffer.write(binascii.unhexlify(open('$m.sig').read().strip()))" > "$RUNNER_TEMP/manifest.sig"
+          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$RUNNER_TEMP/update-key.der" -in "$m" -sigfile "$RUNNER_TEMP/manifest.sig"
+      - name: Publish v${{ env.VERSION }}
+        run: |
+          ls -l out
+          notes="BlueOmsi $VERSION voor Windows (x64), met de launcher en de politiemod. Pak de BlueOmsi-zip uit en start openomsi.exe. BlueOmsi is een onafhankelijke fork van openOMSI (AGPL-3.0); de broncode staat in deze repository."
+          gh release create "v$VERSION" out/*.zip out/*-manifest.json* --title "BlueOmsi $VERSION" --notes "$notes" --target "$GITHUB_SHA" 2>/dev/null \
+            || gh release create "v$VERSION" out/*.zip --title "BlueOmsi $VERSION" --notes "$notes" --target "$GITHUB_SHA"

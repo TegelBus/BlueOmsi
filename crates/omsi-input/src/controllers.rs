@@ -1,0 +1,2840 @@
+//! Game controllers - steering wheels, pedals, joysticks, gamepads - as OMSI drives them
+//! from `Inputs/gamectrler.cfg`. Each `[ctrl]` block names a device
+//! and says what its eight DirectInput axes (X, Y, Z, Rx, Ry, Rz and the two sliders) do:
+//! a pair per axis of the function (-1 none, 0 steering, 1 throttle, 2 brake, 3 clutch,
+//! 4 throttle and brake on one axis - the options dialog's "<none>@Steering@Throttle@
+//! Brake@Clutch@Throttle/Brake" less its first entry) and flags (bit 0: the axis runs the
+//! other way, as the G25's pedals do). `[buttons]` lists per button the key action it
+//! presses. A device the file does not know is taken as a gamepad: the left stick steers,
+//! the right trigger is the throttle, the left one the brake. K switches the controller on
+//! and off (OMSI's `toggel_ctrler`).
+//!
+//! The force feedback is what a heavy vehicle needs (see `Micro` and `Controllers::feedback`):
+//! the parking resistance and centring of a bus that weighs twelve tonnes, and over the top
+//! of it what it drives over and runs on - the grain of the road, the engine's buzz, a kerb
+//! and whatever a script shakes the wheel with - every vibration that comes to an end eased
+//! away rather than cut off.
+
+use crate::gamepad_profile::{self, PadKind};
+use gilrs::{Axis, EventType, Gilrs};
+use std::path::Path;
+
+mod held;
+use held::HeldButtons;
+mod identity;
+#[cfg(test)]
+pub(crate) use identity::find_device_cfg;
+pub(crate) use identity::find_device_cfg_for;
+pub use identity::{find_connected, find_connected_for};
+mod ffb;
+#[cfg(windows)]
+use ffb::VIB_SHARE;
+#[cfg(test)]
+use ffb::wheel_force;
+use ffb::{FF_FADE, Micro, ScriptVib, tuned_wheel_force};
+pub use ffb::{FfInput, FfTune};
+
+mod dead_zones;
+pub use dead_zones::{Zones, axis_zone};
+
+mod cfg;
+pub use cfg::{DeviceCfg, cfg_path, cfg_text, parse_cfg, read_cfg, read_cfg_checked};
+
+/// What one axis of a device does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Func {
+    Steering,
+    Throttle,
+    Brake,
+    Clutch,
+    ThrottleBrake,
+    /// The driver's head turned left and right, up and down (#454; openOMSI's own: OMSI's
+    /// file has the five above, numbered 0 to 4).
+    LookX,
+    LookY,
+}
+
+impl Func {
+    /// The file's number of the function (-1 none).
+    pub fn code(f: Option<Func>) -> i32 {
+        match f {
+            None => -1,
+            Some(Func::Steering) => 0,
+            Some(Func::Throttle) => 1,
+            Some(Func::Brake) => 2,
+            Some(Func::Clutch) => 3,
+            Some(Func::ThrottleBrake) => 4,
+            Some(Func::LookX) => 5,
+            Some(Func::LookY) => 6,
+        }
+    }
+
+    pub fn from_code(c: i32) -> Option<Func> {
+        match c {
+            0 => Some(Func::Steering),
+            1 => Some(Func::Throttle),
+            2 => Some(Func::Brake),
+            3 => Some(Func::Clutch),
+            4 => Some(Func::ThrottleBrake),
+            5 => Some(Func::LookX),
+            6 => Some(Func::LookY),
+            _ => None,
+        }
+    }
+
+    /// As the options dialog lists them.
+    pub const LABELS: [&'static str; 8] = [
+        "<none>",
+        "Steering",
+        "Throttle",
+        "Brake",
+        "Clutch",
+        "Throttle/Brake",
+        "Look left / right",
+        "Look up / down",
+    ];
+}
+
+/// The analog controls a controller gives this frame (None: that one is not on it).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Analog {
+    pub steering: Option<f32>,
+    /// Identity and raw position of the explicitly marked axis that won steering.
+    pub physical_wheel: Option<(u64, f32)>,
+    /// The steering is a gamepad's stick (not a wheel): see `gamepad_steering`.
+    pub stick: bool,
+    pub throttle: Option<f32>,
+    pub brake: Option<f32>,
+    pub clutch: Option<f32>,
+    /// How far the head is to turn this moment, right and down (-1 .. 1 each): a set-up
+    /// axis that looks round, or a gamepad's right stick (#454).
+    pub look: [f32; 2],
+}
+
+impl Analog {
+    /// Automatic gamepad camera input leaves explicitly assigned look axes and driving
+    /// controls alone, including when the automatic right-stick input is switched off.
+    fn apply_default_gamepad_look(&mut self, enabled: bool, x: f32, y: f32) {
+        if enabled && self.look == [0.0, 0.0] {
+            self.look = [look_axis(x), look_axis(-y)];
+        }
+    }
+}
+
+/// Below this a steering value counts as the wheel at its centre (see `stick_steers`).
+const CENTRE_SNAP: f32 = 0.03;
+
+/// How far the X axis of a device nobody set up must leave its centre before it steers.
+const FREE_AXIS_MOVED: f32 = 0.15;
+
+/// Whether the X axis (at `x`) of a device nobody set up steers: once it has left where it
+/// rests (`rest`, None until known) round the centre, and from then on (`moved` keeps the
+/// devices that have). An X axis resting at an end is no steering: a pedal, or a stray axis
+/// of a macro keypad, which held the bus at full lock from the start (#868).
+fn free_axis_steers(moved: &mut Vec<String>, name: &str, x: f32, rest: Option<f32>) -> bool {
+    if moved.iter().any(|n| n == name) {
+        return true;
+    }
+    let Some(rest) = rest.filter(|r| r.abs() < crate::auto_setup::PEDAL_REST) else {
+        return false;
+    };
+    if x.abs() < FREE_AXIS_MOVED || (x - rest).abs() < FREE_AXIS_MOVED {
+        return false;
+    }
+    log::info!("game controller {name}: its X axis moved, it steers now");
+    moved.push(name.to_string());
+    true
+}
+
+/// The X axis of a device nobody set up as it steers: from where it rests (`rest`). One
+/// resting off its centre held the bus that far off straight ahead (#868).
+fn free_axis_from_rest(x: f32, rest: Option<f32>) -> f32 {
+    (x - rest.unwrap_or(0.0)).clamp(-1.0, 1.0)
+}
+
+/// Whether a pad's left stick at `x` steers, given what steers already (`current`) and whether
+/// that is a device set up to steer. Only the first device used to: an idle joystick, wheel or
+/// virtual pad nobody set up (its X axis lends the steering) held the wheel at its centre and
+/// the stick did nothing (#1165). Now the stick steers unless a set-up device has the wheel,
+/// whenever it is pushed further than that device or the device lies at its centre.
+fn stick_steers(current: Option<f32>, set_up: bool, x: f32) -> bool {
+    match current {
+        None => true,
+        Some(s) => !set_up && (x.abs() > s.abs() || s.abs() < CENTRE_SNAP),
+    }
+}
+
+/// An axis that turns the head: nothing round its centre, then the rest of the way.
+pub fn look_axis(v: f32) -> f32 {
+    const DEAD: f32 = 0.12;
+    if v.abs() <= DEAD {
+        0.0
+    } else {
+        v.signum() * (v.abs() - DEAD) / (1.0 - DEAD)
+    }
+}
+
+/// Where a gamepad's stick turns the wheel to (#200): a stick is no steering wheel - taken
+/// as the wheel's place, the smallest movement turned the wheel a long way and a push to
+/// the side was the full lock at any speed. As the bus games take it: a gentler curve
+/// (squared), and less of the lock the faster the bus goes (the whole of it standing, a
+/// third of it at 50 km/h, a fifth at 90 km/h).
+pub fn gamepad_steering(x: f32, kmh: f32) -> f32 {
+    let x = x.clamp(-1.0, 1.0);
+    let curve = x * x.abs();
+    curve * gamepad_reach(kmh)
+}
+
+/// The share of the lock a gamepad's stick reaches at `kmh` (see [`gamepad_steering`]); the
+/// hand's pace towards the stick's place shrinks with it as well, so that the stick pushed
+/// all the way takes the same time to turn the wheel at any speed - at one pace the wheel
+/// swung to its (smaller) place at speed four times as quickly, and a bus that answers a
+/// turn of its wheel the more the faster it goes darted at the smallest push (#2014).
+pub fn gamepad_reach(kmh: f32) -> f32 {
+    let v = if kmh.is_finite() { kmh.abs() } else { 0.0 };
+    1.0 / (1.0 + (v - 10.0).max(0.0) / 20.0)
+}
+
+fn mapped_device_is_gamepad(mapped: bool, force_feedback_wheel: bool) -> bool {
+    mapped && !force_feedback_wheel
+}
+
+/// A gamepad stick's dead zone: nothing round its centre, then the rest of the way from
+/// nothing - it used to cut off below 0.08 and jump straight to 0.08 past it.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn stick_deadzone(x: f32) -> f32 {
+    stick_deadzone_with(x, 0.08)
+}
+
+/// `stick_deadzone` with the dead zone of the settings (`pad_deadzone`).
+pub fn stick_deadzone_with(x: f32, dead: f32) -> f32 {
+    let dead = dead.clamp(0.0, 0.4);
+    if x.abs() <= dead {
+        0.0
+    } else {
+        x.signum() * ((x.abs() - dead) / (1.0 - dead)).min(1.0)
+    }
+}
+
+/// `current` eased towards `target` over a time constant `tau` (s), the same whatever the
+/// frame rate; `tau` 0 is the target at once. A stick's few hundredths of wobble round
+/// where the thumb rests went into the bus's curvature frame by frame.
+pub fn smooth_toward(current: f32, target: f32, dt: f32, tau: f32) -> f32 {
+    if tau <= 0.0 || !current.is_finite() {
+        return target;
+    }
+    current + (target - current) * (1.0 - (-dt.max(0.0) / tau).exp())
+}
+
+/// Bus steering follows its characteristic, dead zone and range; feedback follows the physical
+/// wheel position, so it can keep returning even inside the input dead zone.
+fn wheel_steering(axis: f32, reversed: bool, flags: i32, deadzone: f32, gain: f32) -> (f32, f32) {
+    let position = if reversed { -axis } else { axis };
+    let shaped = axis_shape((position + 1.0) * 0.5, flags) * 2.0 - 1.0;
+    let deadzone = deadzone.clamp(0.0, 0.3);
+    let steering = shaped.signum() * ((shaped.abs() - deadzone).max(0.0) / (1.0 - deadzone)) * gain;
+    (steering.clamp(-1.0, 1.0), position.clamp(-1.0, 1.0))
+}
+
+/// A device connected now: its name, its axes (DirectInput slot, -1..1), whether the system
+/// knows it as a gamepad (a known layout of sticks and triggers), and whether it can push
+/// back (force feedback).
+#[derive(Debug, Clone)]
+pub struct Connected {
+    pub name: String,
+    pub guid: Option<String>,
+    pub hardware_id: Option<(u16, u16)>,
+    pub axes: Vec<(usize, f32)>,
+    pub gamepad: bool,
+    pub ff: bool,
+    /// The hardware advertises FFB, even when this window has not created an effect.
+    pub ff_capable: bool,
+    /// How many buttons it has (0: the system does not say).
+    pub buttons: usize,
+}
+
+/// The first button number of the hat switches' directions (4 hats x up, right, down, left).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const HAT_BUTTONS: usize = 128;
+
+/// The devices of every kind: gilrs (gamepads everywhere; on macOS and Linux every device),
+/// and on Windows DirectInput for everything a gamepad is not (`crate::dinput`) - many wheels
+/// never show up in the system's newer interface that gilrs uses there.
+pub struct Devices {
+    pub gilrs: Option<Gilrs>,
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    calibration_wheel: Option<crate::evdev_ff::Wheel>,
+    /// Whether a gilrs device is also a native evdev constant-force wheel.
+    /// `connected()` runs every frame, so cache the /sys lookup by device name.
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    ff_wheels: std::cell::RefCell<std::collections::HashMap<String, bool>>,
+    /// Linux: devices with buttons only (a gear shifter), which gilrs does not list
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    button_devices: crate::evdev_buttons::ButtonDevices,
+    #[cfg(windows)]
+    di: Option<crate::dinput::DirectInput>,
+    #[cfg(windows)]
+    ff: bool,
+    #[cfg(windows)]
+    focused: bool,
+    #[cfg(windows)]
+    background: bool,
+    #[cfg(windows)]
+    xinput: crate::xinput::Reader,
+    /// macOS: Xbox-type controllers, which gilrs and `hid` cannot read at all (see
+    /// `mac_game_controller`).
+    #[cfg(target_os = "macos")]
+    gc: crate::mac_game_controller::GcPads,
+    /// macOS: every axis element of every wheel and joystick, as last read (see `mac_hid`)
+    #[cfg(target_os = "macos")]
+    hid: Option<crate::mac_hid::MacHid>,
+    #[cfg(target_os = "macos")]
+    hid_axes: Vec<crate::mac_hid::HidAxes>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    hats: Vec<(String, Option<String>, [i8; 8])>,
+    /// The buttons of the pads gilrs knows a layout of, by what they are (south, D-pad left)
+    /// and not by number: what `gamepad_profile` binds, whatever the system numbers them.
+    /// The number the button has in `gamectrler.cfg` comes along where it is known, to tell
+    /// a button the player bound from one that still drives its default.
+    pad_buttons: Vec<(String, Option<String>, gilrs::Button, Option<usize>, bool)>,
+}
+
+impl Devices {
+    /// `hwnd`: the window (Windows: the devices belong to it); `ff`: take them for force
+    /// feedback (the game, not the launcher).
+    pub fn new(hwnd: Option<isize>, ff: bool) -> Devices {
+        // without gilrs's default filters: its dead zone took 10 % of every axis - on a
+        // wheel of 1800 degrees, 90 degrees either side of the middle did nothing - and its
+        // jitter filter held back small movements; the settings' dead zone is the only one
+        // Linux: gilrs takes a wheel with periodic effects for a rumbling gamepad and starts
+        // a rumble effect on it every 50 ms, even at strength 0 - a HID PID wheel's motor
+        // kicks on every start and the wheel buzzes. A wheel's forces go through evdev_ff,
+        // so gilrs's force feedback stays off while one is connected.
+        #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+        let gilrs_ff = !crate::evdev_ff::wheel_connected();
+        #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+        let gilrs_ff = true;
+        let gilrs = gilrs::GilrsBuilder::new()
+            .with_default_filters(false)
+            .with_force_feedback(gilrs_ff)
+            .build()
+            .map_err(|e| log::info!("game controllers: {e}"))
+            .ok();
+        #[cfg(windows)]
+        let di = hwnd.and_then(|h| crate::dinput::DirectInput::new(h, ff));
+        #[cfg(not(windows))]
+        let _ = (hwnd, ff);
+        Devices {
+            gilrs,
+            #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+            calibration_wheel: None,
+            #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+            ff_wheels: Default::default(),
+            #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+            button_devices: crate::evdev_buttons::ButtonDevices::new(),
+            #[cfg(windows)]
+            di,
+            #[cfg(windows)]
+            ff,
+            #[cfg(windows)]
+            focused: true,
+            #[cfg(windows)]
+            background: false,
+            #[cfg(windows)]
+            xinput: crate::xinput::Reader::default(),
+            #[cfg(target_os = "macos")]
+            gc: crate::mac_game_controller::GcPads::new(),
+            #[cfg(target_os = "macos")]
+            hid: crate::mac_hid::MacHid::new(),
+            #[cfg(target_os = "macos")]
+            hid_axes: Vec::new(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            hats: Vec::new(),
+            pad_buttons: Vec::new(),
+        }
+    }
+
+    /// macOS: the HID device that is this gilrs pad (see `same_hid_device`).
+    #[cfg(target_os = "macos")]
+    fn hid_of(&self, pad: &gilrs::Gamepad<'_>) -> Option<&crate::mac_hid::HidAxes> {
+        let id = pad.vendor_id().zip(pad.product_id());
+        self.hid_axes
+            .iter()
+            .find(|h| same_hid_device(&h.name, h.id, [pad.name(), pad.os_name()], id))
+    }
+
+    /// macOS: the pad's HID device has the axes of a wheel or pedals (a slider, a dial, or
+    /// the simulation page's steering, accelerator, brake, clutch).
+    #[cfg(target_os = "macos")]
+    pub fn hid_wheel(&self, pad: &gilrs::Gamepad<'_>) -> bool {
+        self.hid_of(pad).is_some_and(|h| {
+            h.axes
+                .iter()
+                .any(|(c, _)| matches!(*c, 0x10036 | 0x10037) || (*c >> 16) == 2)
+        })
+    }
+
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    fn linux_ff_wheel(&self, name: &str) -> bool {
+        let mut wheels = self.ff_wheels.borrow_mut();
+        *wheels
+            .entry(name.to_string())
+            .or_insert_with(|| crate::evdev_ff::wheel_named(name))
+    }
+
+    fn direct_input(&self) -> bool {
+        #[cfg(windows)]
+        return self.di.is_some();
+        #[cfg(not(windows))]
+        false
+    }
+
+    /// A device of buttons only (a gear shifter, a button box): nothing for the axis assistant.
+    pub fn buttons_only(&self, name: &str) -> bool {
+        #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+        return self
+            .button_devices
+            .connected()
+            .any(|(n, _)| names_match(n, name));
+        #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+        {
+            let _ = name;
+            false
+        }
+    }
+
+    /// A device was plugged in or removed; ask the worker to rescan without blocking a frame.
+    pub fn refresh(&self) {
+        #[cfg(windows)]
+        if let Some(d) = self.di.as_ref() {
+            d.refresh();
+        }
+    }
+
+    /// Release foreground wheel effects when the game loses focus.
+    pub fn set_focus(&mut self, focused: bool) {
+        #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+        if !focused {
+            self.calibration_wheel = None;
+        }
+        #[cfg(windows)]
+        {
+            self.focused = focused;
+            if let Some(d) = self.di.as_mut() {
+                d.set_focus(focused);
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = focused;
+    }
+
+    pub fn set_background(&mut self, on: bool) {
+        #[cfg(windows)]
+        {
+            self.background = on;
+            if !self.xinput_active() {
+                self.xinput.clear_state();
+            }
+            if let Some(d) = self.di.as_mut() {
+                d.set_background(on);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        crate::mac_game_controller::monitor_background(on);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = on;
+    }
+
+    pub fn calibration_pulse(&mut self, name: &str, axis: usize, force: f32) -> bool {
+        #[cfg(windows)]
+        return self
+            .di
+            .as_mut()
+            .is_some_and(|di| di.force_axis(name) == Some(axis) && di.pulse_force(name, force));
+        #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+        {
+            let _ = axis;
+            if self.calibration_wheel.is_none() {
+                self.calibration_wheel = crate::evdev_ff::Wheel::open(name);
+            }
+            return self
+                .calibration_wheel
+                .as_mut()
+                .is_some_and(|wheel| wheel.pulse_force(force));
+        }
+        #[cfg(not(any(windows, all(target_os = "linux", target_pointer_width = "64"))))]
+        {
+            let _ = (name, axis, force);
+            false
+        }
+    }
+
+    /// Read the devices; the buttons pressed (true) and let go since the last call:
+    /// (device, button number from 0, as DirectInput and `gamectrler.cfg` count them).
+    pub fn poll(&mut self) -> Vec<(String, usize, bool)> {
+        self.poll_events()
+            .into_iter()
+            .map(|(n, _, b, d)| (n, b, d))
+            .collect()
+    }
+
+    pub fn poll_events(&mut self) -> Vec<(String, Option<String>, usize, bool)> {
+        let mut out: Vec<(String, Option<String>, usize, bool)> = Vec::new();
+        self.pad_buttons.clear();
+        let di = self.direct_input();
+        #[cfg(windows)]
+        let di_included = self
+            .di
+            .as_ref()
+            .map(|d| self.di_included_flags(d))
+            .unwrap_or_default();
+        #[cfg(windows)]
+        let di_ref = self.di.as_ref();
+        #[cfg(windows)]
+        let is_di = |pad: &gilrs::Gamepad<'_>| {
+            di_ref.is_some_and(|d| di_slice_matches_pad(&d.devices, &di_included, pad))
+        };
+        #[cfg(not(windows))]
+        let is_di = |_pad: &gilrs::Gamepad<'_>| false;
+        #[cfg(windows)]
+        let track_xinput = self.xinput_active();
+        #[cfg(windows)]
+        let mut gilrs_edges: Vec<(String, usize, bool)> = Vec::new();
+
+        if let Some(g) = self.gilrs.as_mut() {
+            while let Some(ev) = next_event_caught(|| g.next_event()) {
+                // A focus/device change can leave a queued gilrs event pointing at a
+                // device that has already been removed. `gamepad` panics in that case.
+                let Some(pad) = g.connected_gamepad(ev.id) else {
+                    continue;
+                };
+                if let EventType::ButtonPressed(b, code) | EventType::ButtonReleased(b, code) =
+                    ev.event
+                {
+                    if pad.mapping_source() != gilrs::MappingSource::None {
+                        // (gilrs' number is the file's only where the buttons are read through gilrs)
+                        let number = if use_gilrs_buttons(
+                            di,
+                            is_system_gamepad_kind(
+                                pad.name(),
+                                gilrs_is_wgi_gamepad(&pad),
+                                is_di(&pad),
+                            ),
+                        ) {
+                            button_number(&pad, code)
+                        } else {
+                            None
+                        };
+                        self.pad_buttons.push((
+                            pad.name().to_string(),
+                            None,
+                            b,
+                            number,
+                            matches!(ev.event, EventType::ButtonPressed(..)),
+                        ));
+                    }
+                }
+                match ev.event {
+                    EventType::Connected => log::info!(
+                        "game controller connected: {} (layout {:?}, DirectInput {})",
+                        pad.name(),
+                        pad.mapping_source(),
+                        di
+                    ),
+                    // DirectInput handles wheels on Windows; system-mapped gamepads
+                    // such as Xbox controllers are listed through gilrs.
+                    EventType::ButtonPressed(_, code) | EventType::ButtonReleased(_, code)
+                        if use_gilrs_buttons(
+                            di,
+                            is_system_gamepad_kind(
+                                pad.name(),
+                                gilrs_is_wgi_gamepad(&pad),
+                                is_di(&pad),
+                            ),
+                        ) =>
+                    {
+                        if let Some(n) = button_number(&pad, code) {
+                            let down = matches!(ev.event, EventType::ButtonPressed(..));
+                            let name = pad.name().to_string();
+                            #[cfg(windows)]
+                            if track_xinput {
+                                gilrs_edges.push((name.clone(), n, down));
+                            }
+                            out.push((name, None, n, down));
+                        }
+                    }
+                    // (the hat switches: a wheel rim's, a gamepad's D-pad - on macOS and Linux
+                    // gilrs turns a hat into axes and, when mapped as DPadY, inverts up/down)
+                    #[cfg(any(target_os = "linux", target_os = "macos"))]
+                    EventType::AxisChanged(axis_name, value, code)
+                        if hat_axis(code.into_u32(), value, axis_name == Axis::DPadY).is_some() =>
+                    {
+                        let Some((axis, value)) =
+                            hat_axis(code.into_u32(), value, axis_name == Axis::DPadY)
+                        else {
+                            continue;
+                        };
+                        let name = pad.name().to_string();
+                        let hat_id = format!("gilrs:{}", usize::from(ev.id));
+                        let (was, now) = hat_tests::step_hat_state(
+                            &mut self.hats,
+                            &name,
+                            Some(hat_id.as_str()),
+                            axis,
+                            value,
+                        );
+                        let (hat, y) = (axis / 2, axis % 2 == 1);
+                        let dir = |v: i8| match (y, v) {
+                            (true, -1) => Some(0),
+                            (false, 1) => Some(1),
+                            (true, 1) => Some(2),
+                            (false, -1) => Some(3),
+                            _ => None,
+                        };
+                        if was != now {
+                            if let Some(d) = dir(was) {
+                                out.push((name.clone(), None, HAT_BUTTONS + hat * 4 + d, false));
+                            }
+                            if let Some(d) = dir(now) {
+                                out.push((name, None, HAT_BUTTONS + hat * 4 + d, true));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        #[cfg(windows)]
+        if let Some(d) = self.di.as_mut() {
+            let gilrs = self.gilrs.as_ref();
+            d.poll();
+            out.extend(
+                d.events
+                    .drain(..)
+                    .filter(|(name, guid, ..)| {
+                        d.devices
+                            .iter()
+                            .find(|dev| dev.guid_string() == *guid || &dev.name == name)
+                            .map_or(true, |dev| {
+                                include_di_device(
+                                    &dev.name,
+                                    dev.ff_capable(),
+                                    dev.is_xinput_path(),
+                                    matched_system_pad(gilrs, &dev.name, dev.hardware_id),
+                                )
+                            })
+                    })
+                    .map(|(name, guid, b, down)| (name, Some(guid), b, down)),
+            );
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(h) = self.hid.as_mut() {
+            self.hid_axes = h.read();
+        }
+        #[cfg(target_os = "macos")]
+        out.extend(self.gc.poll().into_iter().map(|(n, b, d)| (n, None, b, d)));
+        #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+        {
+            let mut extra = Vec::new();
+            self.button_devices.poll(&mut extra);
+            out.extend(extra.into_iter().map(|(n, b, d)| (n, None, b, d)));
+        }
+        #[cfg(windows)]
+        {
+            let mut extra = Vec::new();
+            self.poll_xinput(&di_included, &gilrs_edges, &mut extra);
+            out.extend(extra.into_iter().map(|(n, b, d)| (n, None, b, d)));
+        }
+        out
+    }
+
+    /// The devices connected, with their axes as last read.
+    pub fn connected(&self) -> Vec<Connected> {
+        let mut v = Vec::new();
+        // (Windows: an Xbox-type pad is gilrs's - the system's own layout -, everything else
+        // DirectInput's; a wheel that a community mapping makes a "gamepad" in gilrs was
+        // listed twice, "Logitech G29" beside "G29 Driving Force Racing Wheel")
+        #[cfg(windows)]
+        if let Some(d) = self.di.as_ref() {
+            let included = self.included_di_devices(d);
+            let xinput_pads = self.has_system_gamepad(&included);
+            v.extend(
+                included
+                    .into_iter()
+                    .filter(|_| d.is_focused())
+                    .map(|d| Connected {
+                        name: d.name.clone(),
+                        guid: Some(d.guid_string()),
+                        hardware_id: d.hardware_id,
+                        axes: d.axes(),
+                        // (a DualShock or DualSense: a gamepad, not a joystick nobody set up -
+                        // unless an Xbox-type pad is there as well: Steam Input or DS4Windows
+                        // then hands the same pad to the game as that one, and its buttons and
+                        // stick counted twice, a door button opening and closing the doors)
+                        gamepad: (sony_pad(&d.name, d.hardware_id)
+                            || xbox_direct_input_pad(d.hardware_id, d.ff_capable())
+                            || (d.is_xinput_path() && !d.ff_capable()))
+                            && !xinput_pads,
+                        ff: d.has_ff(),
+                        ff_capable: d.ff_capable(),
+                        buttons: d.buttons.min(128),
+                    }),
+            );
+        }
+        if let Some(g) = self.gilrs.as_ref() {
+            for (_, pad) in g.gamepads() {
+                let mapped = pad.mapping_source() != gilrs::MappingSource::None;
+                #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+                let force_feedback_wheel = self.linux_ff_wheel(pad.name());
+                #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+                let force_feedback_wheel = false;
+                #[allow(unused_mut)]
+                let mut gamepad = mapped_device_is_gamepad(mapped, force_feedback_wheel);
+                // (macOS: a device with sliders or the simulation page's axes is a wheel or
+                // pedals, whatever SDL's list calls it - the HORI Truck Control System was
+                // taken as a gamepad: its left stick steered, with a gamepad's dead zone)
+                #[cfg(target_os = "macos")]
+                if self.hid_wheel(&pad) {
+                    gamepad = false;
+                }
+                let id = pad.vendor_id().zip(pad.product_id());
+                let is_di = v.iter().any(|c: &Connected| {
+                    names_match(&c.name, pad.name()) || (id.is_some() && c.hardware_id == id)
+                });
+                if self.direct_input() && (is_di || !gilrs_is_system_gamepad(&pad)) {
+                    continue;
+                }
+                let guid = None;
+                #[allow(unused_mut)]
+                let mut axes: Vec<(u32, f32)> = pad
+                    .state()
+                    .axes()
+                    .map(|(c, d)| (c.into_u32(), d.value()))
+                    .collect();
+                // (macOS: the device's own axis elements where it is found among them - two
+                // of one usage stay two, and a gamepad's analog triggers are axes: gilrs makes
+                // them buttons from its SDL mapping, and the DualSense's L2/R2 - Rx, Ry - were
+                // missing from "PS5 Controller" and listed on a second device of the same pad)
+                #[cfg(target_os = "macos")]
+                if let Some(h) = self.hid_of(&pad) {
+                    axes = h.axes.clone();
+                }
+                #[cfg(windows)]
+                let buttons = if gilrs_is_system_gamepad(&pad) {
+                    wgi_button_count(&pad)
+                } else {
+                    0
+                };
+                #[cfg(target_os = "linux")]
+                let buttons = declared_button_count(pad.name());
+                #[cfg(not(any(windows, target_os = "linux")))]
+                let buttons = 0;
+                v.push(Connected {
+                    name: pad.name().to_string(),
+                    guid,
+                    hardware_id: id,
+                    axes: {
+                        let mut slots = di_slots(&axes);
+                        if (cfg!(windows) && gilrs_is_system_gamepad(&pad))
+                            || (cfg!(target_os = "linux")
+                                && gamepad
+                                && pad.button_code(gilrs::Button::LeftTrigger2).is_some()
+                                && pad.button_code(gilrs::Button::RightTrigger2).is_some())
+                        {
+                            let trigger = |b| pad.button_data(b).map(|d| d.value()).unwrap_or(0.0);
+                            gamepad_triggers(
+                                &mut slots,
+                                trigger(gilrs::Button::LeftTrigger2),
+                                trigger(gilrs::Button::RightTrigger2),
+                            );
+                        }
+                        #[cfg(windows)]
+                        if self.xinput_active() && gilrs_is_wgi_gamepad(&pad) {
+                            if let Some(xs) = self.xinput.state_for_name(pad.name()) {
+                                let gilrs_quiet = axes.iter().all(|(_, v)| v.abs() < 1e-4)
+                                    && pad
+                                        .button_data(gilrs::Button::LeftTrigger2)
+                                        .map_or(0.0, |d| d.value())
+                                        < 1e-4
+                                    && pad
+                                        .button_data(gilrs::Button::RightTrigger2)
+                                        .map_or(0.0, |d| d.value())
+                                        < 1e-4;
+                                if gilrs_quiet {
+                                    slots = xinput_axes(&pad, &xs);
+                                }
+                            }
+                        }
+                        slots
+                    },
+                    gamepad,
+                    ff: pad.is_ff_supported() || force_feedback_wheel,
+                    ff_capable: pad.is_ff_supported() || force_feedback_wheel,
+                    buttons,
+                });
+            }
+        }
+        // (and a wheel gilrs does not list at all: one whose only axes are the simulation
+        // page's steering and pedals - not a device gilrs lists under another name: a
+        // DualSense was "PS5 Controller" with its buttons and "DualSense Wireless Controller"
+        // with its axes and no buttons, and two devices were one pad)
+        #[cfg(target_os = "macos")]
+        for h in &self.hid_axes {
+            let listed = self.gilrs.as_ref().is_some_and(|g| {
+                g.gamepads().any(|(_, pad)| {
+                    same_hid_device(
+                        &h.name,
+                        h.id,
+                        [pad.name(), pad.os_name()],
+                        pad.vendor_id().zip(pad.product_id()),
+                    )
+                })
+            });
+            if !listed && !v.iter().any(|c| names_match(&c.name, &h.name)) {
+                v.push(Connected {
+                    name: h.name.clone(),
+                    guid: None,
+                    hardware_id: h.id,
+                    axes: di_slots(&h.axes),
+                    gamepad: false,
+                    ff: false,
+                    ff_capable: false,
+                    buttons: 0,
+                });
+            }
+        }
+        // (an Xbox-type controller: gilrs lists it too, as a generic "Controller" with no
+        // axis or button at all - Apple's own driver leaves nothing else for it to read.
+        // That name is left in the list too: it fuzzy-matches this one's by `names_match`
+        // - "Controller" is a substring of "Xbox Controller" - and would otherwise look
+        // like this device already had a usable entry and lose it)
+        #[cfg(target_os = "macos")]
+        for (name, axes) in self.gc.connected() {
+            if !v.iter().any(|c| c.name == name) {
+                v.push(Connected {
+                    name,
+                    guid: None,
+                    hardware_id: None,
+                    axes,
+                    gamepad: true,
+                    ff: false,
+                    ff_capable: false,
+                    buttons: 0,
+                });
+            }
+        }
+        #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+        for (name, buttons) in self.button_devices.connected() {
+            if !v.iter().any(|c| names_match(&c.name, name)) {
+                v.push(Connected {
+                    name: name.to_string(),
+                    guid: None,
+                    hardware_id: None,
+                    axes: Vec::new(),
+                    gamepad: false,
+                    ff: false,
+                    ff_capable: false,
+                    buttons,
+                });
+            }
+        }
+        v
+    }
+}
+
+/// What a latching switch fires when it comes out: a turn signal set goes off, the parking
+/// brake set is released, anything else (a toggle) fires once more and so switches back.
+fn latch_release(action: &str) -> String {
+    match action.to_ascii_lowercase().as_str() {
+        "blinker_left_set" | "blinker_right_set" => "blinker_off".to_string(),
+        "parking_brake_set" => "parking_brake_release".to_string(),
+        _ => action.to_string(),
+    }
+}
+
+/// The next event of gilrs (`next`), past any that panics inside it: gilrs 0.11 on Windows
+/// can hand on a button or axis of a controller before it reports the controller connected
+/// (one that appears while the game runs) and then indexes past its own list of them
+/// (gilrs#206) - it ended the game, through the window procedure, at `gamepad.rs:474`.
+/// Only that one event is lost: the controller works once its `Connected` comes.
+fn next_event_caught<T>(mut next: impl FnMut() -> Option<T>) -> Option<T> {
+    loop {
+        match omsi_cfg::panic_guard::catch(&mut next) {
+            Some(ev) => return ev,
+            None => {
+                static SAID: std::sync::atomic::AtomicBool =
+                    std::sync::atomic::AtomicBool::new(false);
+                if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    log::warn!(
+                        "game controllers: gilrs stopped on an event of a controller it does not list yet; skipped"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// macOS: a HID device and a gilrs pad are one device when they have the same (vendor,
+/// product), or the same name - gilrs's (an SDL mapping's, "PS5 Controller") or the
+/// system's (`pad_names`: both).
+#[cfg(any(target_os = "macos", test))]
+fn same_hid_device(
+    hid_name: &str,
+    hid_id: Option<(u16, u16)>,
+    pad_names: [&str; 2],
+    pad_id: Option<(u16, u16)>,
+) -> bool {
+    (hid_id.is_some() && hid_id == pad_id) || pad_names.iter().any(|n| names_match(hid_name, n))
+}
+
+/// A hat switch's axis as gilrs reports it: its number (hat * 2, + 1 for up/down) and its
+/// value, right and down positive. Linux: evdev's ABS_HAT0X..ABS_HAT3Y. macOS: gilrs makes
+/// a hat two axes, 0x39 and 0x3A of the generic desktop page, and turns the up/down one
+/// round when an SDL mapping names it the D-pad's (`mapped_y`). On Linux gilrs also maps
+/// DPadY with up positive, so `mapped_y` inverts it.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn hat_axis(code: u32, value: f32, mapped_y: bool) -> Option<(usize, f32)> {
+    // (the two kinds of code cannot meet: gilrs's axes on Linux are all of evdev's EV_ABS, 3)
+    match (code >> 16, code & 0xFFFF) {
+        (1, 0x39) => Some((0, value)),
+        (1, 0x3A) => Some((1, if mapped_y { -value } else { value })),
+        (3, lo @ 0x10..=0x17) => {
+            let axis = (lo - 0x10) as usize;
+            let v = if axis % 2 == 1 && mapped_y {
+                -value
+            } else {
+                value
+            };
+            Some((axis, v))
+        }
+        _ => None,
+    }
+}
+
+/// macOS: the code of an axis (the axes `mac_hid` reads, and a hat), which gilrs hands on
+/// as a button when an SDL mapping makes it one - a gamepad's analog trigger.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn mac_axis_code(code: u32) -> bool {
+    matches!(
+        (code >> 16, code & 0xFFFF),
+        (1, 0x30..=0x3A) | (2, 0xBA | 0xBB | 0xC4 | 0xC5 | 0xC6 | 0xC8)
+    )
+}
+
+/// A PlayStation pad (the Xbox ones are the system's own gamepads, see `xinput_name`).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn sony_pad(name: &str, id: Option<(u16, u16)>) -> bool {
+    matches!(PadKind::detect(name, id), Some(PadKind::Ps4 | PadKind::Ps5))
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn xbox_direct_input_pad(id: Option<(u16, u16)>, ff_capable: bool) -> bool {
+    !ff_capable
+        && matches!(
+            id,
+            Some((
+                0x045e,
+                0x02e0
+                    | 0x02ea
+                    | 0x02fd
+                    | 0x0b00
+                    | 0x0b05
+                    | 0x0b12
+                    | 0x0b13
+                    | 0x0b20
+                    | 0x0b21
+                    | 0x0b22
+            ))
+        )
+}
+
+fn use_gilrs_buttons(direct_input: bool, system_gamepad: bool) -> bool {
+    !direct_input || system_gamepad
+}
+
+pub fn is_system_gamepad(name: &str, is_di_device: bool) -> bool {
+    is_system_gamepad_kind(name, false, is_di_device)
+}
+
+fn is_system_gamepad_kind(name: &str, wgi_gamepad: bool, is_di_device: bool) -> bool {
+    !is_di_device && (xinput_name(name) || wgi_gamepad)
+}
+
+impl Devices {
+    #[cfg(windows)]
+    fn xinput_active(&self) -> bool {
+        !self.ff || (self.background && !self.focused)
+    }
+
+    #[cfg(windows)]
+    fn di_included_flags(&self, di: &crate::dinput::DirectInput) -> Vec<bool> {
+        di.devices
+            .iter()
+            .map(|dev| {
+                include_di_device(
+                    &dev.name,
+                    dev.ff_capable(),
+                    dev.is_xinput_path(),
+                    matched_system_pad(self.gilrs.as_ref(), &dev.name, dev.hardware_id),
+                )
+            })
+            .collect()
+    }
+
+    #[cfg(windows)]
+    fn included_di_devices<'a>(
+        &self,
+        di: &'a crate::dinput::DirectInput,
+    ) -> Vec<&'a crate::dinput::Device> {
+        di.devices
+            .iter()
+            .zip(self.di_included_flags(di))
+            .filter_map(|(dev, inc)| inc.then_some(dev))
+            .collect()
+    }
+
+    #[cfg(windows)]
+    fn poll_xinput(
+        &mut self,
+        di_included: &[bool],
+        gilrs_edges: &[(String, usize, bool)],
+        out: &mut Vec<(String, usize, bool)>,
+    ) {
+        if !self.xinput_active() {
+            return;
+        }
+        let refreshed;
+        let di_included = match self.di.as_ref() {
+            Some(d) if d.devices.len() != di_included.len() => {
+                refreshed = self.di_included_flags(d);
+                refreshed.as_slice()
+            }
+            _ => di_included,
+        };
+        let di_ref = self.di.as_ref();
+        let wgi_pads: Vec<(String, [usize; 14])> = self
+            .gilrs
+            .as_ref()
+            .into_iter()
+            .flat_map(|g| g.gamepads())
+            .filter(|(_, pad)| {
+                gilrs_is_wgi_gamepad(pad)
+                    && !di_ref.is_some_and(|d| di_slice_matches_pad(&d.devices, di_included, pad))
+            })
+            .map(|(_, pad)| (pad.name().to_string(), wgi_button_indices(&pad)))
+            .collect();
+        let refs: Vec<(&str, [usize; 14])> =
+            wgi_pads.iter().map(|(n, idx)| (n.as_str(), *idx)).collect();
+        for (_, name, edges) in self.xinput.poll(&refs) {
+            push_xinput_edges(gilrs_edges, &name, edges, out, &mut self.pad_buttons);
+        }
+    }
+
+    #[cfg(windows)]
+    fn has_system_gamepad(&self, included_di: &[&crate::dinput::Device]) -> bool {
+        self.gilrs.as_ref().is_some_and(|g| {
+            g.gamepads()
+                .any(|(_, p)| gilrs_is_system_gamepad(&p) && !di_list_matches_pad(included_di, &p))
+        })
+    }
+}
+
+#[cfg(windows)]
+fn wgi_button_indices(pad: &gilrs::Gamepad<'_>) -> [usize; 14] {
+    let mut out = crate::xinput::DEFAULT_INDICES;
+    for (slot, &(_, btn, default_idx)) in crate::xinput::BUTTON_MAP.iter().enumerate() {
+        out[slot] = pad
+            .button_code(btn)
+            .and_then(|c| button_number(pad, c))
+            .unwrap_or(default_idx);
+    }
+    out
+}
+
+#[cfg(windows)]
+fn wgi_button_count(pad: &gilrs::Gamepad<'_>) -> usize {
+    wgi_button_indices(pad)[..10]
+        .iter()
+        .copied()
+        .filter(|&n| n < HAT_BUTTONS)
+        .map(|n| n + 1)
+        .max()
+        .unwrap_or(10)
+        .min(HAT_BUTTONS)
+}
+
+#[cfg(windows)]
+fn xinput_axes(pad: &gilrs::Gamepad<'_>, state: &crate::xinput::GamepadState) -> Vec<(usize, f32)> {
+    let neg_clean = |v: f32| if v == 0.0 { 0.0 } else { -v };
+    let lx = crate::xinput::normalize_thumb(state.thumb_lx);
+    let ly = neg_clean(crate::xinput::normalize_thumb(state.thumb_ly));
+    let rx = crate::xinput::normalize_thumb(state.thumb_rx);
+    let ry = neg_clean(crate::xinput::normalize_thumb(state.thumb_ry));
+    let lt = crate::xinput::normalize_trigger(state.left_trigger);
+    let rt = crate::xinput::normalize_trigger(state.right_trigger);
+    let raw: Vec<(u32, f32)> = [
+        (gilrs::Axis::LeftStickX, 0u32, lx),
+        (gilrs::Axis::LeftStickY, 1, ly),
+        (gilrs::Axis::RightStickX, 2, rx),
+        (gilrs::Axis::RightStickY, 5, ry),
+    ]
+    .into_iter()
+    .map(|(ax, fallback, val)| {
+        (
+            pad.axis_code(ax).map(|c| c.into_u32()).unwrap_or(fallback),
+            val,
+        )
+    })
+    .collect();
+    let mut slots = di_slots(&raw);
+    gamepad_triggers(&mut slots, lt, rt);
+    slots
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn push_xinput_edges(
+    gilrs_edges: &[(String, usize, bool)],
+    name: &str,
+    edges: impl IntoIterator<Item = (gilrs::Button, usize, bool)>,
+    out: &mut Vec<(String, usize, bool)>,
+    pad_buttons: &mut Vec<(String, Option<String>, gilrs::Button, Option<usize>, bool)>,
+) {
+    for (btn, n, down) in edges {
+        if gilrs_edges
+            .iter()
+            .any(|(gn, bn, gd)| gn == name && *bn == n && *gd == down)
+        {
+            continue;
+        }
+        out.push((name.to_string(), n, down));
+        pad_buttons.push((name.to_string(), None, btn, Some(n), down));
+    }
+}
+
+#[cfg(windows)]
+fn di_slice_matches_pad(
+    devices: &[crate::dinput::Device],
+    included: &[bool],
+    pad: &gilrs::Gamepad<'_>,
+) -> bool {
+    let id = pad.vendor_id().zip(pad.product_id());
+    devices
+        .iter()
+        .zip(included.iter().copied())
+        .any(|(dev, inc)| {
+            inc && (names_match(&dev.name, pad.name())
+                || id.is_some_and(|id| dev.hardware_id == Some(id)))
+        })
+}
+
+#[cfg(windows)]
+fn di_list_matches_pad(devices: &[&crate::dinput::Device], pad: &gilrs::Gamepad<'_>) -> bool {
+    let id = pad.vendor_id().zip(pad.product_id());
+    devices.iter().any(|dev| {
+        names_match(&dev.name, pad.name()) || id.is_some_and(|id| dev.hardware_id == Some(id))
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+enum SystemPadMatch {
+    None,
+    Named,
+    Wgi,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn gilrs_is_wgi_gamepad(pad: &gilrs::Gamepad<'_>) -> bool {
+    // WGI assigns Uuid::nil() only to Gamepad instances, not RawGameController devices.
+    cfg!(windows) && pad.uuid() == [0u8; 16]
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn gilrs_is_system_gamepad(pad: &gilrs::Gamepad<'_>) -> bool {
+    xinput_name(pad.name()) || gilrs_is_wgi_gamepad(pad)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn xinput_windows_twin(
+    dev_name: &str,
+    dev_id: Option<(u16, u16)>,
+    pad_name: &str,
+    pad_wgi: bool,
+) -> bool {
+    // Windows xinputhid names Xbox WGI twins "Controller (Xbox ...)" with virtual PID 0x02FF.
+    pad_wgi
+        && dev_id.is_none_or(|(v, _)| v == 0x045e)
+        && xinput_name(dev_name)
+        && (xinput_name(pad_name)
+            || dev_name
+                .as_bytes()
+                .get(..12)
+                .is_some_and(|p| p.eq_ignore_ascii_case(b"controller (")))
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn step_system_pad(
+    acc: SystemPadMatch,
+    dev_name: &str,
+    dev_id: Option<(u16, u16)>,
+    pad_name: &str,
+    pad_id: Option<(u16, u16)>,
+    pad_wgi: bool,
+) -> SystemPadMatch {
+    if acc == SystemPadMatch::Wgi || !(xinput_name(pad_name) || pad_wgi) {
+        return acc;
+    }
+    if names_match(dev_name, pad_name)
+        || (dev_id.is_some() && dev_id == pad_id)
+        || xinput_windows_twin(dev_name, dev_id, pad_name, pad_wgi)
+    {
+        if pad_wgi {
+            SystemPadMatch::Wgi
+        } else {
+            SystemPadMatch::Named
+        }
+    } else {
+        acc
+    }
+}
+
+#[cfg(test)]
+fn match_system_pad<'a>(
+    dev_name: &str,
+    dev_id: Option<(u16, u16)>,
+    pads: impl IntoIterator<Item = (&'a str, Option<(u16, u16)>, bool)>,
+) -> SystemPadMatch {
+    pads.into_iter()
+        .fold(SystemPadMatch::None, |acc, (n, id, wgi)| {
+            step_system_pad(acc, dev_name, dev_id, n, id, wgi)
+        })
+}
+
+#[cfg(windows)]
+fn matched_system_pad(
+    gilrs: Option<&gilrs::Gilrs>,
+    dev_name: &str,
+    dev_id: Option<(u16, u16)>,
+) -> SystemPadMatch {
+    gilrs.map_or(SystemPadMatch::None, |g| {
+        g.gamepads().fold(SystemPadMatch::None, |acc, (_, p)| {
+            step_system_pad(
+                acc,
+                dev_name,
+                dev_id,
+                p.name(),
+                p.vendor_id().zip(p.product_id()),
+                gilrs_is_wgi_gamepad(&p),
+            )
+        })
+    })
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn contains_ascii_ignore_case(haystack: &str, needle: &[u8]) -> bool {
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle))
+}
+
+/// A DirectInput name of an Xbox-type pad (which gilrs lists with the system's layout).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn xinput_name(name: &str) -> bool {
+    contains_ascii_ignore_case(name, b"xbox")
+        || contains_ascii_ignore_case(name, b"xinput")
+        || name
+            .as_bytes()
+            .get(..12)
+            .is_some_and(|p| p.eq_ignore_ascii_case(b"controller ("))
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn include_di_device(
+    name: &str,
+    ff_capable: bool,
+    xinput_path: bool,
+    matched: SystemPadMatch,
+) -> bool {
+    match matched {
+        SystemPadMatch::None => true,
+        SystemPadMatch::Named => !xinput_name(name) || ff_capable,
+        SystemPadMatch::Wgi => !xinput_path && (!xinput_name(name) || ff_capable),
+    }
+}
+
+/// The handle of `window` for DirectInput (Windows; elsewhere nothing is needed).
+pub fn window_handle(window: &winit::window::Window) -> Option<isize> {
+    #[cfg(windows)]
+    {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let Ok(h) = window.window_handle() {
+            if let RawWindowHandle::Win32(w) = h.as_raw() {
+                return Some(w.hwnd.get());
+            }
+        }
+    }
+    let _ = window;
+    None
+}
+
+/// Save to `~/.openomsi/Inputs`. The original OMSI installation is read-only.
+pub fn save_cfg(devices: &[DeviceCfg]) -> Result<std::path::PathBuf, String> {
+    let path = omsi_cfg::own_input("gamectrler.cfg")
+        .ok_or("No home folder was found to keep the controllers in")?;
+    save_cfg_to(&path, devices)?;
+    omsi_cfg::content_changed();
+    Ok(path)
+}
+
+fn save_cfg_to(path: &Path, devices: &[DeviceCfg]) -> Result<(), String> {
+    let text = cfg_text(devices);
+    if cfg_text(&parse_cfg(&text)) != text {
+        return Err("Controller configuration did not pass its round-trip check".into());
+    }
+    let dir = path
+        .parent()
+        .ok_or("Controller configuration has no parent folder")?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("cfg.tmp");
+    let result = (|| {
+        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Scale only the configured gamepad, rather than borrowing a wheel's vibration setting.
+/// `guid`: the pad's, so a GUID-bound entry of one of two same-named pads is its own.
+fn rumble_scale(cfg: &[DeviceCfg], guid: Option<&str>, name: &str) -> f32 {
+    find_device_cfg_for(cfg, guid, name)
+        .and_then(|d| d.ff_scale)
+        .map(|s| s.1)
+        .unwrap_or(1.0)
+        .clamp(0.0, 2.0)
+}
+
+pub fn wheel_set_up(cfg: &[DeviceCfg], connected: &[Connected]) -> bool {
+    connected.iter().any(|c| {
+        !c.gamepad
+            && c.ff_capable
+            && find_device_cfg_for(cfg, c.guid.as_deref(), &c.name).is_some_and(DeviceCfg::steers)
+    })
+}
+
+fn takes_feedback(steer: &Option<(String, f32, bool)>, ff: bool) -> bool {
+    steer.as_ref().is_none_or(|s| ff && !s.2)
+}
+
+/// A button-only gamepad configuration keeps the automatic analog layout. Once axes
+/// are assigned, the explicit layout takes complete ownership of them.
+/// Keep the steering's device kind with the value that actually won arbitration.
+/// A centred gamepad beside a wheel must not give the wheel gamepad smoothing.
+fn set_steering(out: &mut Analog, value: f32, stick: bool, wheel: Option<(u64, f32)>) {
+    if out.steering.is_none_or(|old| value.abs() > old.abs()) {
+        out.steering = Some(value);
+        out.stick = stick;
+        out.physical_wheel = wheel.filter(|_| !stick);
+    }
+}
+
+fn custom_gamepad_axes(cfg: &[DeviceCfg], guid: Option<&str>, name: &str) -> bool {
+    find_device_cfg_for(cfg, guid, name).is_some_and(|d| d.axes.iter().any(Option::is_some))
+}
+
+/// XInput exposes triggers as buttons in gilrs. Supply their full -1..1 travel in
+/// unused slider slots so they can also be assigned as independent pedals.
+fn gamepad_triggers(axes: &mut Vec<(usize, f32)>, left: f32, right: f32) {
+    for (slot, value) in [(6, left), (7, right)] {
+        if !axes.iter().any(|(k, _)| *k == slot) {
+            axes.push((slot, value.clamp(0.0, 1.0) * 2.0 - 1.0));
+        }
+    }
+}
+
+pub struct Controllers {
+    /// Each wheel's suspension travel, settled over a tenth of a second (see `wheel_bump`).
+    settled: Vec<f32>,
+    pub devices: Devices,
+    focused: bool,
+    background: bool,
+    cfg: Vec<DeviceCfg>,
+    held: HeldButtons,
+    editing: bool,
+    pub raw_buttons: Vec<(String, usize, bool)>,
+    raw_button_guids: Vec<Option<String>>,
+    pub enabled: bool,
+    /// The settings' dead zone round the centre of a set-up device's axes (0..0.3).
+    pub deadzone: f32,
+    /// The axes that have a dead zone of their own instead (Settings: `ctrl_deadzone_axes`,
+    /// #1344).
+    pub zones: Zones,
+    zones_spec: String,
+    /// Automatic right-stick camera movement (Settings: `right_stick_look`).
+    pub right_stick_look: bool,
+    /// The dead zone round a gamepad stick's centre (Settings: `pad_deadzone`).
+    pub pad_deadzone: f32,
+    /// A gamepad with no buttons set up drives with its default ones (Settings:
+    /// `pad_buttons`, see `gamepad_profile`).
+    pub pad_presets: bool,
+    /// The pedals' response curves (Settings → pedal strength; 1 = as the pedal reads).
+    pub pedal_throttle: f32,
+    pub pedal_brake: f32,
+    /// Devices switched off (Settings: `ctrl_off`): not read at all.
+    pub disabled: Vec<String>,
+    /// Force feedback the other way round (Settings: `ff_invert`).
+    pub ff_invert: bool,
+    /// Force feedback and rumble switched on (Settings: `ff_enabled`).
+    pub ff_enabled: bool,
+    /// How strongly the tarmac's grain is felt under the wheels (Settings: `ff_road_vib`,
+    /// 0 = none).
+    pub ff_road: f32,
+    /// How strongly wheel impacts and potholes jolt the wheel (Settings: `ff_impact_vib`,
+    /// 0 = none).
+    pub ff_impact: f32,
+    /// How strongly the engine's buzz is felt through the frame (Settings: `ff_engine_vib`,
+    /// 0 = none).
+    pub ff_engine: f32,
+    /// How long (s) a vibration eases away once it stops (Settings: `ff_fade`; 0 = it
+    /// stops where it stands).
+    pub ff_fade: f32,
+    /// How strongly a steered wheel's sideways kick from hitting a curb reaches the wheel
+    /// (1 = default).
+    pub ff_curb: f32,
+    /// The wheel's rotation over the rotation that is the bus's full lock (Settings:
+    /// `wheel_range` / `wheel_lock`; 1 = the whole wheel is the full lock, as OMSI).
+    pub steer_gain: f32,
+    /// Key actions of buttons pressed (true) and released (false) since the last poll.
+    pub actions: Vec<(String, bool)>,
+    pub repeating: Vec<String>,
+    /// Devices told about in the log (and on the screen) as not set up.
+    announced: Vec<String>,
+    /// Devices nobody set up whose X axis has left its centre: only from then on does it
+    /// steer (an idle joystick beside the keyboard took the arrow keys for looking, #1476).
+    moved: Vec<String>,
+    /// A message for the screen: a wheel that is not set up.
+    pub notice: Option<String>,
+    /// Devices nobody set up: their axes as they lie untouched (`auto_setup`).
+    rests: crate::auto_setup::Rests,
+    /// The set-up after a device was set up by itself (`auto_setup`), for the game to save.
+    pub auto_saved: Option<Vec<DeviceCfg>>,
+    cfg_unread: bool,
+    /// The steering device: its name, physical position (-1..1, before dead zone
+    /// and steering gain) now and previously, and whether it pushes back.
+    steer: Option<(String, f32, f32, bool)>,
+    /// The steering device's GUID (None where the device has none): its force feedback
+    /// settings are those of its own entry, also with two same-named wheels.
+    steer_guid: Option<String>,
+    ff_t: f32,
+    /// The steering force the wheel's `FfTune::smoothing` last handed on (0 while the
+    /// forces are off, so a wheel taken up again starts from nothing).
+    ff_smooth: f32,
+    ff_lateral: f32,
+    ff_bump: f32,
+    ff_bump_age: f32,
+    /// Sideways curb kick held and eased over `ff_fade` (-1..1).
+    ff_curb_kick: f32,
+    /// The trembling of the tarmac and the engine, and the little state it keeps.
+    ff_micro: Micro,
+    /// The scripts' shaking and the state its fade keeps.
+    ff_vib: ScriptVib,
+    /// A rumble motor's share of the trembling, eased over half a second (see
+    /// `rumble_feedback`).
+    ff_rumble: f32,
+    ff_source_logged: Option<String>,
+    /// The rumble playing (`FF_Vib_Amp` and `FF_Vib_Period` of the bus), rebuilt when
+    /// either changes.
+    rumble: Vec<(gilrs::GamepadId, gilrs::ff::Effect, f32, f32, f32)>,
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    wheel: Option<crate::evdev_ff::Wheel>,
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    wheel_tried: Option<(String, std::time::Instant)>,
+}
+
+impl Controllers {
+    pub fn configuration(&self) -> Vec<DeviceCfg> {
+        self.cfg.clone()
+    }
+
+    pub fn connected(&self) -> Vec<Connected> {
+        self.devices.connected()
+    }
+
+    /// Replace the mappings on the same Devices object. DirectInput's worker, device
+    /// handles, effects and FFB filters remain alive.
+    pub fn install_cfg(&mut self, cfg: Vec<DeviceCfg>) {
+        self.held.release(&mut self.actions);
+        self.cfg = cfg;
+        self.cfg_unread = false;
+        self.notice = None;
+    }
+
+    pub fn set_editing(&mut self, editing: bool) {
+        if editing && !self.editing {
+            self.held.release_momentary(&mut self.actions);
+        }
+        if !editing && self.editing {
+            self.held.resume(&self.cfg, &mut self.actions);
+        }
+        self.editing = editing;
+    }
+
+    pub fn refresh_devices(&self) {
+        self.devices.refresh();
+    }
+
+    pub fn set_focus(&mut self, focused: bool) {
+        if self.focused == focused {
+            return;
+        }
+        self.focused = focused;
+        self.devices.set_focus(focused);
+        if !focused {
+            self.steer = None;
+            self.held.release_momentary(&mut self.actions);
+            self.raw_buttons.clear();
+            self.raw_button_guids.clear();
+            self.ff_source_logged = None;
+        }
+    }
+
+    pub fn set_background(&mut self, on: bool) {
+        if self.background != on {
+            self.background = on;
+            self.devices.set_background(on);
+        }
+    }
+
+    /// Update parsed per-axis dead zones only when the raw setting string changes.
+    pub fn set_zones(&mut self, spec: &str) {
+        if self.zones_spec != spec {
+            self.zones = Zones::parse(spec);
+            self.zones_spec.clear();
+            self.zones_spec.push_str(spec);
+        }
+    }
+
+    pub fn new(root: &Path, hwnd: Option<isize>) -> Controllers {
+        let devices = Devices::new(hwnd, true);
+        let (cfg, unread) = match read_cfg_checked(root) {
+            Ok(cfg) => (cfg, false),
+            Err(e) => {
+                let unread = cfg_path(root).exists();
+                if unread {
+                    log::warn!(
+                        "gamectrler.cfg could not be read, nothing set up by itself is saved over it: {e}"
+                    );
+                }
+                (Vec::new(), unread)
+            }
+        };
+        for c in devices.connected() {
+            log::info!(
+                "game controller: {} ({})",
+                c.name,
+                if cfg.iter().any(|d| names_match(&d.name, &c.name)) {
+                    "set up in gamectrler.cfg"
+                } else if c.gamepad {
+                    "as a gamepad"
+                } else {
+                    "not set up: its X axis steers"
+                }
+            );
+        }
+        let mut c = Self::with_devices(devices, cfg);
+        c.cfg_unread = unread;
+        c
+    }
+
+    fn with_devices(devices: Devices, cfg: Vec<DeviceCfg>) -> Controllers {
+        Controllers {
+            settled: Vec::new(),
+            devices,
+            focused: true,
+            background: false,
+            cfg,
+            held: HeldButtons::default(),
+            editing: false,
+            raw_buttons: Vec::new(),
+            raw_button_guids: Vec::new(),
+            repeating: Vec::new(),
+            deadzone: 0.0,
+            zones: Zones::default(),
+            zones_spec: String::new(),
+            right_stick_look: true,
+            pad_deadzone: 0.08,
+            pad_presets: true,
+            pedal_throttle: 1.0,
+            pedal_brake: 1.0,
+            disabled: Vec::new(),
+            ff_invert: false,
+            ff_enabled: true,
+            ff_road: 1.0,
+            ff_impact: 1.0,
+            ff_engine: 1.0,
+            ff_fade: FF_FADE,
+            ff_curb: 1.0,
+            steer_gain: 1.0,
+            enabled: true,
+            actions: Vec::new(),
+            announced: Vec::new(),
+            moved: Vec::new(),
+            notice: None,
+            rests: Default::default(),
+            auto_saved: None,
+            cfg_unread: false,
+            steer: None,
+            steer_guid: None,
+            ff_t: 0.0,
+            ff_smooth: 0.0,
+            ff_lateral: 0.0,
+            ff_bump: 0.0,
+            ff_bump_age: 0.0,
+            ff_curb_kick: 0.0,
+            ff_micro: Micro::default(),
+            ff_vib: ScriptVib::default(),
+            ff_rumble: 0.0,
+            ff_source_logged: None,
+            rumble: Vec::new(),
+            #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+            wheel: None,
+            #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+            wheel_tried: None,
+        }
+    }
+
+    /// Whether this device steers the bus (set up so, or steering now): the photo mode's camera takes none for its gamepad (a wheel turned it).
+    /// (by name: the caller has no device GUID, so every entry of that name counts, also each
+    /// of two same-named wheels bound to their GUIDs)
+    pub fn steers(&self, name: &str) -> bool {
+        self.steer.as_ref().is_some_and(|s| names_match(&s.0, name))
+            || self
+                .cfg
+                .iter()
+                .any(|d| names_match(&d.name, name) && d.steers())
+    }
+    /// A wheel or joystick steers the bus (then the arrow keys look around, as in OMSI:
+    /// a G29's buttons set to the arrow keys turned the view there).
+    pub fn wheel_steering(&self) -> bool {
+        self.enabled && self.steer.is_some()
+    }
+
+    /// The default buttons of a gamepad nobody set up buttons for (`gamepad_profile`): the
+    /// buttons of the pads gilrs knows a layout of, and on Windows those of a DualShock or a
+    /// DualSense, which DirectInput numbers.
+    fn preset_buttons(&mut self) {
+        #[allow(unused_mut)]
+        let mut events = std::mem::take(&mut self.devices.pad_buttons);
+        if !self.pad_presets || self.editing || !self.enabled {
+            return;
+        }
+        // (the devices are listed only when a button moved: not every frame)
+        #[cfg(windows)]
+        let pressed = !events.is_empty() || !self.raw_buttons.is_empty();
+        #[cfg(not(windows))]
+        let pressed = !events.is_empty();
+        if !pressed {
+            return;
+        }
+        let connected = self.devices.connected();
+        #[cfg(windows)]
+        for ((name, n, down), guid) in self.raw_buttons.iter().zip(&self.raw_button_guids) {
+            let conn = find_connected_for(&connected, guid.as_deref(), name);
+            let sony = conn.is_some_and(|c| c.gamepad && sony_pad(&c.name, c.hardware_id));
+            let xbox = conn
+                .is_some_and(|c| c.gamepad && xbox_direct_input_pad(c.hardware_id, c.ff_capable));
+            let btn = if sony {
+                gamepad_profile::sony_direct_input_button(*n, HAT_BUTTONS)
+            } else if xbox {
+                gamepad_profile::xbox_direct_input_button(*n, HAT_BUTTONS)
+            } else {
+                None
+            };
+            if let Some(b) = btn {
+                events.push((name.clone(), guid.clone(), b, Some(*n), *down));
+            }
+        }
+        for (name, guid, button, number, down) in events {
+            let Some(action) = gamepad_profile::default_action(button) else {
+                continue;
+            };
+            if self.off(&name)
+                || !find_connected_for(&connected, guid.as_deref(), &name)
+                    .is_some_and(|c| c.gamepad)
+            {
+                continue;
+            }
+            let entry = find_device_cfg_for(&self.cfg, guid.as_deref(), &name);
+            if !preset_applies(entry, number) {
+                continue;
+            }
+            self.actions.push((action.to_string(), down));
+        }
+    }
+
+    /// Read the devices: the analog controls, and the button actions into `actions`.
+    pub fn poll(&mut self) -> Analog {
+        let mut out = Analog::default();
+        let polled = self.devices.poll_events();
+        self.raw_buttons.clear();
+        self.raw_button_guids.clear();
+        for (name, guid, b, down) in polled {
+            self.raw_buttons.push((name, b, down));
+            self.raw_button_guids.push(guid);
+        }
+        if omsi_cfg::flags::OMSI_DEBUG_PAD.is_set() {
+            for (name, n, down) in &self.raw_buttons {
+                log::info!(
+                    "pad: {name}: button {n} {}",
+                    if *down { "down" } else { "up" }
+                );
+            }
+            for (name, _, b, _, down) in &self.devices.pad_buttons {
+                log::info!(
+                    "pad: {name}: gamepad button {b:?} {}",
+                    if *down { "down" } else { "up" }
+                );
+            }
+        }
+        for ((name, n, down), guid) in self.raw_buttons.iter().zip(&self.raw_button_guids) {
+            if self.editing {
+                // (a switch put in on a device that is off, or with the controllers off,
+                // works nothing once the menu closes either)
+                let live = self.enabled && !self.off(name);
+                self.held
+                    .while_editing(&self.cfg, guid.as_deref(), name, *n, *down, live);
+            }
+            if self.editing || !self.enabled || self.off(name) {
+                self.held.saw(guid.as_deref(), name, *n);
+                continue;
+            }
+            self.held.event(
+                &self.cfg,
+                guid.as_deref(),
+                name,
+                *n,
+                *down,
+                &mut self.actions,
+            );
+        }
+        self.repeating = if self.editing || !self.enabled || !self.focused {
+            Vec::new()
+        } else {
+            self.held.repeating()
+        };
+        self.preset_buttons();
+        if !self.enabled {
+            return out;
+        }
+        // the devices set up in gamectrler.cfg first; a device the file does not know only
+        // gives what none of them does - a pad lying beside a set-up wheel held the steering
+        // at its own centre, whichever the system listed first
+        let (off, cfg) = (self.disabled.clone(), &self.cfg);
+        let mut pads: Vec<(Option<&DeviceCfg>, Connected)> = self
+            .devices
+            .connected()
+            .into_iter()
+            .filter(|c| !off.iter().any(|d| names_match(d, &c.name)))
+            .map(|c| (find_device_cfg_for(cfg, c.guid.as_deref(), &c.name), c))
+            .collect();
+        pads.sort_by_key(|(cfg, c)| (cfg.is_none(), cfg.is_none() && !c.ff_capable));
+        // (the PlayStation pads nobody set up: read below, with the gamepads)
+        #[cfg(windows)]
+        let sony: Vec<Connected> = pads
+            .iter()
+            .filter(|(cfg, c)| cfg.is_none() && c.gamepad && sony_pad(&c.name, c.hardware_id))
+            .map(|(_, c)| c.clone())
+            .collect();
+        #[cfg(windows)]
+        let xbox_di: Vec<Connected> = pads
+            .iter()
+            .filter(|(cfg, c)| {
+                cfg.is_none() && c.gamepad && xbox_direct_input_pad(c.hardware_id, c.ff_capable)
+            })
+            .map(|(_, c)| c.clone())
+            .collect();
+        let mut steer: Option<(String, f32, bool)> = None;
+        let mut steer_guid: Option<String> = None;
+        // (a device set up to steer has the wheel; one nobody set up only lends its X axis)
+        let mut steering_set_up = false;
+        let dz = self.deadzone.clamp(0.0, 0.3);
+        let mut set_up = Vec::new();
+        let mut steering_taken = pads
+            .iter()
+            .any(|(cfg, c)| !c.gamepad && c.ff_capable && cfg.is_some_and(DeviceCfg::steers));
+        let ambiguous_wheels: Vec<_> = pads
+            .iter()
+            .filter(|(cfg, device)| {
+                cfg.is_some_and(|cfg| cfg.wheel_axis.is_some())
+                    && pads
+                        .iter()
+                        .filter(|(_, other)| other.name.eq_ignore_ascii_case(&device.name))
+                        .count()
+                        > 1
+            })
+            .map(|(_, device)| device.name.to_ascii_lowercase())
+            .collect();
+        for (cfg, c) in pads {
+            if let Some((k, v)) = c.axes.iter().find(|(_, v)| v.abs() > 0.5) {
+                let key = format!("axis:{}", c.name);
+                if !self.announced.contains(&key) {
+                    log::info!(
+                        "game controller {}: axis {k} at {v:.2} (set up in gamectrler.cfg: {}, gamepad: {})",
+                        c.name,
+                        cfg.is_some(),
+                        c.gamepad
+                    );
+                    self.announced.push(key);
+                }
+            }
+            match cfg {
+                Some(d) => {
+                    for (k, v) in c.axes.iter().copied() {
+                        let Some((f, inverted)) = d.axes[k] else {
+                            continue;
+                        };
+                        if matches!(f, Func::Steering) {
+                            steering_set_up = true;
+                            let (steering, position) = wheel_steering(
+                                v,
+                                inverted,
+                                d.axis_flags[k],
+                                self.zones.of(Func::Steering, dz),
+                                self.steer_gain,
+                            );
+                            let wheel = (!c.gamepad
+                                && d.wheel_axis == Some(k)
+                                && d.name.eq_ignore_ascii_case(&c.name)
+                                && !ambiguous_wheels
+                                    .iter()
+                                    .any(|name| name.eq_ignore_ascii_case(&c.name)))
+                            .then(|| {
+                                use std::hash::{DefaultHasher, Hash, Hasher};
+                                let mut id = DefaultHasher::new();
+                                (&c.name, c.hardware_id, k).hash(&mut id);
+                                (id.finish(), position)
+                            });
+                            set_steering(&mut out, steering, c.gamepad, wheel);
+                            if !c.gamepad && takes_feedback(&steer, c.ff) {
+                                steer = Some((c.name.clone(), position, c.ff));
+                                steer_guid = c.guid.clone();
+                            }
+                            continue;
+                        }
+                        let v = if inverted { -v } else { v };
+                        if let Func::LookX | Func::LookY = f {
+                            let i = (f == Func::LookY) as usize;
+                            if out.look[i] == 0.0 {
+                                out.look[i] = look_axis(v);
+                            }
+                            continue;
+                        }
+                        // the characteristic set up for the axis (gamectrler.cfg flags)
+                        let v = axis_shape((v + 1.0) * 0.5, d.axis_flags[k]) * 2.0 - 1.0;
+                        // the dead zone: round the wheel's centre, or at a pedal's rest
+                        let v = axis_zone(v, f, self.zones.of(f, dz));
+                        // a pedal travels the whole range, -1 up to 1 down
+                        let pedal = crate::pedal::pedal_ends(((v + 1.0) * 0.5).clamp(0.0, 1.0));
+                        match f {
+                            Func::Steering | Func::LookX | Func::LookY => {
+                                unreachable!("steering and looking handled before pedal mapping")
+                            }
+                            Func::Throttle => set(
+                                &mut out.throttle,
+                                crate::pedal::pedal_curve(pedal, self.pedal_throttle),
+                            ),
+                            Func::Brake => set(
+                                &mut out.brake,
+                                crate::pedal::pedal_curve(pedal, self.pedal_brake),
+                            ),
+                            Func::Clutch => set(&mut out.clutch, pedal),
+                            Func::ThrottleBrake => {
+                                // Omsi.exe: throttle = 2v-1 and brake = 1-2v (v = 0..1), so the
+                                // raw-maximum half is the throttle
+                                set(
+                                    &mut out.throttle,
+                                    crate::pedal::pedal_curve(v.max(0.0), self.pedal_throttle),
+                                );
+                                set(
+                                    &mut out.brake,
+                                    crate::pedal::pedal_curve((-v).max(0.0), self.pedal_brake),
+                                );
+                            }
+                        }
+                    }
+                }
+                None if c.gamepad => {}
+                None => {
+                    // a wheel, pedals or a joystick nobody has set up yet: set up by itself
+                    // from its axes at rest (`auto_setup`) once it is used - a force-feedback
+                    // wheel at once - and saved; until then its X axis steers
+                    if let Some(d) = (!self.editing)
+                        .then(|| crate::auto_setup::when_used(&mut self.rests, &c, steering_taken))
+                        .flatten()
+                    {
+                        steering_taken |= c.ff_capable && d.steers();
+                        self.notice = Some(crate::auto_setup::notice(&d));
+                        self.announced.push(c.name.clone());
+                        set_up.push(d);
+                        continue;
+                    }
+                    if !self.announced.contains(&c.name) {
+                        self.announced.push(c.name.clone());
+                        log::info!(
+                            "game controller {} is not set up: its X axis steers",
+                            c.name
+                        );
+                        self.notice = Some(format!(
+                            "{} is not set up: it steers; set up its pedals and buttons in the launcher (Controls → Game controllers)",
+                            c.name
+                        ));
+                    }
+                    if let Some((_, v)) = c.axes.iter().find(|(k, _)| *k == 0) {
+                        let rest = self
+                            .rests
+                            .of(&c.name)
+                            .and_then(|r| r.iter().find(|(k, _)| *k == 0).map(|(_, v)| *v));
+                        if !free_axis_steers(&mut self.moved, &c.name, *v, rest) {
+                            continue;
+                        }
+                        // (a joystick's centre is slack, so it gets a little dead zone; a
+                        // force-feedback wheel's is not: 2 % of it held a 1080° wheel's
+                        // picture 11° behind the rim, #866)
+                        let dz_free = if c.ff_capable { dz } else { dz.max(0.02) };
+                        // (the forces keep the axis' place itself)
+                        let (steering, _) = wheel_steering(
+                            free_axis_from_rest(*v, rest),
+                            false,
+                            0,
+                            dz_free,
+                            self.steer_gain,
+                        );
+                        let position = v.clamp(-1.0, 1.0);
+                        out.steering.get_or_insert(steering);
+                        if takes_feedback(&steer, c.ff) {
+                            steer = Some((c.name.clone(), position, c.ff));
+                            steer_guid = c.guid.clone();
+                        }
+                    }
+                }
+            }
+        }
+        if !set_up.is_empty() {
+            self.cfg.extend(set_up);
+            if !self.cfg_unread {
+                self.auto_saved = Some(self.cfg.clone());
+            }
+        }
+        self.poll_gamepads(
+            &mut out,
+            steering_set_up,
+            #[cfg(windows)]
+            &sony,
+            #[cfg(windows)]
+            &xbox_di,
+        );
+        if out.stick {
+            out.physical_wheel = None;
+        }
+        let before = self
+            .steer
+            .as_ref()
+            .filter(|s| steer.as_ref().is_some_and(|n| n.0 == s.0))
+            .map(|s| s.1);
+        self.steer_guid = steer.as_ref().and(steer_guid);
+        self.steer = steer.map(|(name, v, ff)| (name, v, before.unwrap_or(v), ff));
+        out
+    }
+
+    fn poll_gamepads(
+        &mut self,
+        out: &mut Analog,
+        steering_set_up: bool,
+        #[cfg(windows)] sony: &[Connected],
+        #[cfg(windows)] xbox_di: &[Connected],
+    ) {
+        // gamepads: the left stick steers, the triggers are the pedals
+        let di = self.devices.direct_input();
+        #[cfg(windows)]
+        let included_di = self
+            .devices
+            .di
+            .as_ref()
+            .map(|d| self.devices.included_di_devices(d))
+            .unwrap_or_default();
+        #[cfg(windows)]
+        let is_di_pad = |pad: &gilrs::Gamepad<'_>| di_list_matches_pad(&included_di, pad);
+        #[cfg(not(windows))]
+        let is_di_pad = |_pad: &gilrs::Gamepad<'_>| false;
+        let off = self.disabled.clone();
+        if let Some(g) = self.devices.gilrs.as_ref() {
+            for (_, pad) in g.gamepads() {
+                // (a pad OMSI's gamectrler.cfg names is driven by that file through DirectInput
+                // - except an Xbox-type pad on Windows, whose DirectInput twin is left out
+                // for the system's own layout: with the file naming it, nobody read it, and
+                // its triggers were no pedals, #171)
+                let xinput = cfg!(windows) && gilrs_is_system_gamepad(&pad) && !is_di_pad(&pad);
+                if pad.mapping_source() == gilrs::MappingSource::None
+                    || custom_gamepad_axes(&self.cfg, None, pad.name())
+                {
+                    continue;
+                }
+                #[cfg(target_os = "macos")]
+                if self.devices.hid_wheel(&pad) {
+                    continue;
+                }
+                if (di && !xinput) || off.iter().any(|d| names_match(d, pad.name())) {
+                    continue;
+                }
+                let x = pad.value(Axis::LeftStickX);
+                let steers = stick_steers(
+                    out.steering,
+                    steering_set_up,
+                    stick_deadzone_with(x, self.pad_deadzone),
+                );
+                // (said once per pad: the stick moved, and whether it steers - a report of
+                // "the sticks do nothing" then says which way the pad came in)
+                if x.abs() > 0.5
+                    && !self
+                        .announced
+                        .iter()
+                        .any(|n| n == &format!("stick:{}", pad.name()))
+                {
+                    self.announced.push(format!("stick:{}", pad.name()));
+                    log::info!(
+                        "game controller {}: left stick {x:.2}, steers: {steers} (layout {:?})",
+                        pad.name(),
+                        pad.mapping_source()
+                    );
+                }
+                let rt = pad
+                    .button_data(gilrs::Button::RightTrigger2)
+                    .map(|d| d.value())
+                    .unwrap_or(0.0);
+                let lt = pad
+                    .button_data(gilrs::Button::LeftTrigger2)
+                    .map(|d| d.value())
+                    .unwrap_or(0.0);
+                if steers {
+                    out.steering = Some(stick_deadzone_with(x, self.pad_deadzone));
+                    out.stick = true;
+                }
+                out.throttle
+                    .get_or_insert(crate::pedal::pedal_curve(rt, self.pedal_throttle));
+                out.brake
+                    .get_or_insert(crate::pedal::pedal_curve(lt, self.pedal_brake));
+                // the right stick looks round, as the truck games have it (#454)
+                out.apply_default_gamepad_look(
+                    self.right_stick_look,
+                    pad.value(Axis::RightStickX),
+                    pad.value(Axis::RightStickY),
+                );
+            }
+        }
+        // Windows: a DualShock 4 or a DualSense is a DirectInput device (gilrs reads XInput
+        // only there), laid out as the HID descriptor has it: X and Y the left stick, Z and
+        // Rz the right one, Rx and Ry the triggers (at rest at -1) - the same default layout
+        // as the Xbox pad's all the same
+        #[cfg(windows)]
+        for c in sony {
+            let axis = |k: usize| {
+                c.axes
+                    .iter()
+                    .find(|(s, _)| *s == k)
+                    .map_or(0.0, |(_, v)| *v)
+            };
+            let x = axis(0);
+            let steers = stick_steers(
+                out.steering,
+                steering_set_up,
+                stick_deadzone_with(x, self.pad_deadzone),
+            );
+            if steers {
+                out.steering = Some(stick_deadzone_with(x, self.pad_deadzone));
+                out.stick = true;
+            }
+            out.throttle.get_or_insert(crate::pedal::pedal_curve(
+                (axis(4) + 1.0) / 2.0,
+                self.pedal_throttle,
+            ));
+            out.brake.get_or_insert(crate::pedal::pedal_curve(
+                (axis(3) + 1.0) / 2.0,
+                self.pedal_brake,
+            ));
+            out.apply_default_gamepad_look(self.right_stick_look, axis(2), -axis(5));
+        }
+        #[cfg(windows)]
+        for c in xbox_di {
+            let axis = |k: usize| {
+                c.axes
+                    .iter()
+                    .find(|(s, _)| *s == k)
+                    .map_or(0.0, |(_, v)| *v)
+            };
+            let x = axis(0);
+            let steers = stick_steers(
+                out.steering,
+                steering_set_up,
+                stick_deadzone_with(x, self.pad_deadzone),
+            );
+            if steers {
+                out.steering = Some(stick_deadzone_with(x, self.pad_deadzone));
+                out.stick = true;
+            }
+            let z = axis(2);
+            let throttle = (-z).max(0.0);
+            let brake = z.max(0.0);
+            out.throttle
+                .get_or_insert(crate::pedal::pedal_curve(throttle, self.pedal_throttle));
+            out.brake
+                .get_or_insert(crate::pedal::pedal_curve(brake, self.pedal_brake));
+            out.apply_default_gamepad_look(self.right_stick_look, axis(3), axis(4));
+        }
+        // macOS: Xbox-type controllers, read through the GameController framework and so
+        // never gilrs's pads above - the same default layout all the same
+        #[cfg(target_os = "macos")]
+        for (name, axes) in self.devices.gc.connected() {
+            if custom_gamepad_axes(&self.cfg, None, &name)
+                || off.iter().any(|d| names_match(d, &name))
+            {
+                continue;
+            }
+            let axis = |k: usize| axes.iter().find(|(c, _)| *c == k).map_or(0.0, |(_, v)| *v);
+            let x = axis(0);
+            let steers = stick_steers(
+                out.steering,
+                steering_set_up,
+                stick_deadzone_with(x, self.pad_deadzone),
+            );
+            if x.abs() > 0.5 && !self.announced.iter().any(|n| n == &format!("stick:{name}")) {
+                self.announced.push(format!("stick:{name}"));
+                log::info!("game controller {name}: left stick {x:.2}, steers: {steers}");
+            }
+            if steers {
+                out.steering = Some(stick_deadzone_with(x, self.pad_deadzone));
+                out.stick = true;
+            }
+            out.throttle.get_or_insert(crate::pedal::pedal_curve(
+                (axis(4) + 1.0) / 2.0,
+                self.pedal_throttle,
+            ));
+            out.brake.get_or_insert(crate::pedal::pedal_curve(
+                (axis(5) + 1.0) / 2.0,
+                self.pedal_brake,
+            ));
+            out.apply_default_gamepad_look(self.right_stick_look, axis(2), axis(3));
+        }
+    }
+
+    /// On a force-feedback wheel, combine parking resistance, centring, the bus's
+    /// lateral motion, front-wheel bumps, the trembling of the tarmac and the engine and
+    /// script-driven vibration - every vibration that comes to an end eased away rather
+    /// than cut. Other devices get the vibration as rumble.
+    pub fn feedback(&mut self, f: FfInput) {
+        let on = self.enabled && f.on && self.ff_enabled && self.focused;
+        let mut f = f;
+        if on {
+            // The bus body reacts to road and tyre forces every physics step. A short
+            // filter keeps those impulses from becoming sharp forces at the wheel.
+            let blend = (f.dt / 0.15).clamp(0.0, 1.0);
+            self.ff_lateral += (f.lateral_accel.clamp(-6.0, 6.0) - self.ff_lateral) * blend;
+        } else {
+            self.ff_lateral = 0.0;
+            self.ff_smooth = 0.0;
+        }
+        f.lateral_accel = self.ff_lateral;
+        let incoming_bump = if on {
+            (f.wheel_bump * self.ff_impact.clamp(0.0, 4.0)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if incoming_bump > 0.05 && (self.ff_bump < 0.02 || incoming_bump > self.ff_bump + 0.12) {
+            self.ff_bump_age = 0.0;
+        } else {
+            self.ff_bump_age += f.dt.max(0.0);
+        }
+        // A jolt is held and eased away over the settings' fade instead of being let go the
+        // frame the physics stops reporting it: a force that falls to zero in a single step
+        // is a jolt of its own, felt through the rim and heard in the wheel's motor. The
+        // envelope decays on its own rate rather than through `fade_gain`, because a gain
+        // only starts once the jolt it follows is already spent. With the fade at zero the
+        // jolt stops where it stands, which is how the wheel behaved before.
+        self.ff_bump = if !on {
+            0.0
+        } else if self.ff_fade > 0.01 {
+            let eased = self.ff_bump * (-f.dt.max(0.0) / (self.ff_fade * 0.3)).exp();
+            let held = incoming_bump.max(eased);
+            if held < 0.002 { 0.0 } else { held }
+        } else {
+            incoming_bump
+        };
+        // the trembling of the tarmac and of the engine, which never stops while the bus
+        // runs and needs no fade of its own
+        let micro = if on {
+            self.ff_micro.sample(
+                f.dt,
+                f.kmh,
+                f.street_cond,
+                f.engine_rpm,
+                f.engine_load,
+                self.ff_road * ffb::surface_rumble(f.surface),
+                self.ff_engine,
+            )
+        } else {
+            0.0
+        };
+        // A script's shaking is not an envelope that can be held in place - the scripts write
+        // it afresh every frame - so `ScriptVib` keeps the last amplitude and period they
+        // asked for and eases those, which is what reaches the wheel. The road and the
+        // engine are not something that begins and ends: they go quiet with the bus and
+        // the engine, smoothly, where they stand.
+        let (vib_amp, vib_period) =
+            self.ff_vib
+                .step(on, f.vib_amp, f.vib_period, self.ff_fade, f.dt);
+        f.wheel_bump = self.ff_bump;
+        f.wheel_bump_age = self.ff_bump_age;
+        let incoming_curb = if on {
+            (f.curb_kick * self.ff_curb.clamp(0.0, 2.0)).clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        self.ff_curb_kick = if !on {
+            0.0
+        } else if self.ff_fade > 0.01 {
+            let eased = self.ff_curb_kick * (-f.dt.max(0.0) / (self.ff_fade * 0.25)).exp();
+            if incoming_curb.abs() >= eased.abs() {
+                incoming_curb
+            } else if eased.abs() < 0.002 {
+                0.0
+            } else {
+                eased
+            }
+        } else {
+            incoming_curb
+        };
+        f.curb_kick = self.ff_curb_kick;
+        f.vib_amp = vib_amp;
+        f.vib_period = vib_period;
+        f.micro = micro;
+        if self.ff_source_logged.as_deref() != self.steer.as_ref().map(|s| s.0.as_str()) {
+            self.ff_source_logged = self.steer.as_ref().map(|s| s.0.clone());
+            if let Some((name, _, _, effect)) = self.steer.as_ref() {
+                let cfg = find_device_cfg_for(&self.cfg, self.steer_guid.as_deref(), name);
+                let (steering, vibration) = cfg.and_then(|d| d.ff_scale).unwrap_or((1.0, 1.0));
+                #[cfg(windows)]
+                let axis_reversed = self
+                    .devices
+                    .di
+                    .as_ref()
+                    .is_some_and(|di| force_axis_reversed(cfg, di.force_axis(name)));
+                #[cfg(not(windows))]
+                let axis_reversed = calibrated_steering_reversed(cfg);
+                let tune = cfg.and_then(|d| d.ff_tune).unwrap_or_default();
+                log::info!(
+                    "force feedback: steering source {name}, effect available: {effect}, config: {}, steering force: {steering:.2}, vibration: {vibration:.2}, invert: {}, tuning: {tune:?}",
+                    cfg.map(|d| d.name.as_str()).unwrap_or("none"),
+                    feedback_inverted(cfg, self.ff_invert, axis_reversed)
+                );
+            }
+        }
+        #[cfg(windows)]
+        if let (Some((name, x, x0, true)), Some(di)) =
+            (self.steer.clone(), self.devices.di.as_mut())
+        {
+            // (the file's [FFScale] of the device: steering forces, then vibration)
+            let cfg = find_device_cfg_for(&self.cfg, self.steer_guid.as_deref(), &name);
+            let (k_s, k_e) = cfg.and_then(|d| d.ff_scale).unwrap_or((1.0, 1.0));
+            // The scripts' shaking is the wheel's own periodic effect where it has one
+            // (a rattle of a few ms sampled once a frame comes out as a random wobble).
+            let vib_amp = if on {
+                f.vib_amp.clamp(0.0, 1.0) * VIB_SHARE * k_e.clamp(0.0, 2.0)
+            } else {
+                0.0
+            };
+            let f = if di.set_vibration(&name, vib_amp, f.vib_period) {
+                FfInput { vib_amp: 0.0, ..f }
+            } else {
+                f
+            };
+            let tune = cfg.and_then(|d| d.ff_tune).unwrap_or_default();
+            let force = if on {
+                tuned_wheel_force(
+                    &f,
+                    x,
+                    x0,
+                    &mut self.ff_t,
+                    &mut self.ff_smooth,
+                    k_s,
+                    k_e,
+                    &tune,
+                )
+            } else {
+                0.0
+            };
+            // The wheel force is calculated from the steering axis after its configured
+            // reversal, while DirectInput sends forces in the physical axis direction.
+            let axis_reversed = force_axis_reversed(cfg, di.force_axis(&name));
+            let inverted =
+                feedback_inverted(cfg, self.ff_invert, axis_reversed) ^ di.force_flipped(&name);
+            let force = if inverted { -force } else { force };
+            crate::dinput::trace_ffb(&f, x, x0, inverted, force);
+            if di.set_force(&name, force) {
+                return;
+            }
+        }
+        #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+        if let Some((name, x, x0, true)) = self.steer.clone() {
+            let other = self.wheel.as_ref().is_some_and(|w| w.name != name);
+            let retry = self.wheel.is_none()
+                && self.wheel_tried.as_ref().is_none_or(|(n, t)| {
+                    *n != name || t.elapsed() > std::time::Duration::from_secs(2)
+                });
+            if other || retry {
+                self.wheel_tried = Some((name.clone(), std::time::Instant::now()));
+                self.wheel = crate::evdev_ff::Wheel::open(&name);
+            }
+            if let Some(w) = self.wheel.as_mut() {
+                let cfg = find_device_cfg_for(&self.cfg, self.steer_guid.as_deref(), &name);
+                let (k_s, k_e) = cfg.and_then(|d| d.ff_scale).unwrap_or((1.0, 1.0));
+                let tune = cfg.and_then(|d| d.ff_tune).unwrap_or_default();
+                let force = if on {
+                    tuned_wheel_force(
+                        &f,
+                        x,
+                        x0,
+                        &mut self.ff_t,
+                        &mut self.ff_smooth,
+                        k_s,
+                        k_e,
+                        &tune,
+                    )
+                } else {
+                    0.0
+                };
+                let axis_reversed = calibrated_steering_reversed(cfg);
+                let inverted = feedback_inverted(cfg, self.ff_invert, axis_reversed);
+                if !w.set_force(if inverted { -force } else { force }) {
+                    log::warn!("force feedback: {name} went away; looking for it again");
+                    self.wheel = None;
+                }
+                return;
+            }
+        }
+        let _ = (&self.steer, &self.ff_t, &self.ff_smooth, tuned_wheel_force);
+        // A rumble motor cannot show a texture: it can only buzz harder or softer, and
+        // every change of strength is another effect built on the device, which drops the
+        // one it had where it stood. Its share of the trembling is therefore eased over
+        // half a second and moved in steps, so the rumble swells and fades with the road
+        // instead of building an effect on every frame.
+        self.ff_rumble += (micro.abs().min(1.0) - self.ff_rumble) * (f.dt / 0.5).clamp(0.0, 1.0);
+        let tarmac = (self.ff_rumble * 16.0).round() / 16.0;
+        self.rumble_feedback(
+            if on {
+                f.vib_amp.max(f.wheel_bump * 0.75) + tarmac
+            } else {
+                0.0
+            },
+            f.vib_period,
+        );
+    }
+
+    /// The shaking as a rumble (`FF_Vib_Amp`, `FF_Vib_Period`: OMSI hands DirectInput
+    /// Round(period × 10000) µs, so a hundredth of a second per unit - the shaking comes in
+    /// pulses that long, on for half of it; 0 is a steady rumble).
+    fn rumble_feedback(&mut self, amp: f32, period: f32) {
+        let amp = amp.clamp(0.0, 1.0);
+        let period = if period.is_finite() {
+            period.clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+        let Some(g) = self.devices.gilrs.as_mut() else {
+            return;
+        };
+        let pads: Vec<(gilrs::GamepadId, f32, f32)> = g
+            .gamepads()
+            .filter(|(_, p)| {
+                p.is_ff_supported() && !self.disabled.iter().any(|n| names_match(n, p.name()))
+            })
+            .map(|(id, p)| {
+                let scale = rumble_scale(&self.cfg, None, p.name());
+                (id, (amp * scale).min(1.0), scale)
+            })
+            .collect();
+        // Keep unchanged gamepad effects. A saved vibration-strength change must take
+        // effect even when the bus's vibration amplitude and period have not changed.
+        self.rumble.retain(|(id, _, was, was_period, was_scale)| {
+            pads.iter().any(|(pad, value, scale)| {
+                pad == id
+                    && *value >= 0.01
+                    && (was - value).abs() < 0.02
+                    && (was_period - period).abs() < 0.05
+                    && (was_scale - scale).abs() < 1e-6
+            })
+        });
+        for (id, value, scale) in pads {
+            if value < 0.01 || self.rumble.iter().any(|(pad, ..)| *pad == id) {
+                continue;
+            }
+            let m = (value * u16::MAX as f32) as u16;
+            let ms = (period * 10.0).round() as u32;
+            let scheduling = if ms >= 20 {
+                gilrs::ff::Replay {
+                    after: gilrs::ff::Ticks::from_ms(0),
+                    play_for: gilrs::ff::Ticks::from_ms(ms / 2),
+                    with_delay: gilrs::ff::Ticks::from_ms(ms - ms / 2),
+                }
+            } else {
+                Default::default()
+            };
+            let effect = gilrs::ff::EffectBuilder::new()
+                .add_effect(gilrs::ff::BaseEffect {
+                    kind: gilrs::ff::BaseEffectType::Strong { magnitude: m },
+                    scheduling,
+                    ..Default::default()
+                })
+                .add_effect(gilrs::ff::BaseEffect {
+                    kind: gilrs::ff::BaseEffectType::Weak { magnitude: m / 2 },
+                    scheduling,
+                    ..Default::default()
+                })
+                .repeat(gilrs::ff::Repeat::Infinitely)
+                .gamepads(&[id])
+                .finish(g);
+            if let Ok(e) = effect {
+                let _ = e.play();
+                self.rumble.push((id, e, value, period, scale));
+            }
+        }
+    }
+
+    fn off(&self, name: &str) -> bool {
+        self.disabled.iter().any(|d| names_match(d, name))
+    }
+
+    /// Any controller there at all.
+    pub fn any(&self) -> bool {
+        !self.devices.connected().is_empty()
+    }
+}
+
+/// A control several set-up devices give: the first one set wins, unless a later one is
+/// moved further (two wheels, or pedals on their own device).
+fn set(slot: &mut Option<f32>, v: f32) {
+    match slot {
+        Some(old) if old.abs() >= v.abs() => {}
+        _ => *slot = Some(v),
+    }
+}
+
+/// The DirectInput axis (0-5 X, Y, Z, Rx, Ry, Rz; 6, 7 the sliders) each of a device's axes
+/// is, from the system's code for it: OMSI's gamectrler.cfg numbers them so. The HID usages
+/// on macOS (generic desktop page 1: 0x30-0x35, slider 0x36, dial 0x37; the simulation page
+/// 2: steering, accelerator, brake, clutch as Windows' HID driver places them), the evdev
+/// ABS codes on Linux (ABS_X..ABS_RZ, then THROTTLE and RUDDER as the sliders), the axis
+/// index on Windows. Axes of no known slot take the free ones in their order.
+pub fn di_slots(axes: &[(u32, f32)]) -> Vec<(usize, f32)> {
+    let known = |code: u32| -> Option<usize> {
+        let (hi, lo) = (code >> 16, code & 0xFFFF);
+        if cfg!(target_os = "macos") {
+            match (hi, lo) {
+                (1, 0x30..=0x35) => Some((lo - 0x30) as usize),
+                (1, 0x36) => Some(6),
+                (1, 0x37) => Some(7),
+                (2, 0xC8) => Some(0), // steering
+                (2, 0xC4) => Some(1), // accelerator
+                (2, 0xC5) => Some(5), // brake
+                (2, 0xC6) => Some(6), // clutch
+                (2, 0xBB) => Some(2), // throttle
+                (2, 0xBA) => Some(5), // rudder
+                _ => None,
+            }
+        } else if cfg!(target_os = "linux") {
+            match lo {
+                0..=5 => Some(lo as usize),
+                6 | 9 => Some(6),  // ABS_THROTTLE, ABS_GAS
+                7 | 10 => Some(7), // ABS_RUDDER, ABS_BRAKE
+                _ => None,
+            }
+        } else {
+            (lo < 8).then_some(lo as usize)
+        }
+    };
+    let mut sorted = axes.to_vec();
+    sorted.sort_by_key(|(c, _)| *c);
+    let mut used = [false; 8];
+    let mut out: Vec<(usize, f32)> = Vec::new();
+    let mut rest = Vec::new();
+    for (c, v) in sorted {
+        if cfg!(target_os = "linux") && !controller_abs(c) {
+            continue;
+        }
+        // (a second slider of the same usage is DirectInput's slider 1)
+        let k = known(c).map(|k| {
+            if used[k] && k == 6 && !used[7] && cfg!(target_os = "macos") && c == 0x10036 {
+                7
+            } else {
+                k
+            }
+        });
+        match k.filter(|k| !used[*k]) {
+            Some(k) => {
+                used[k] = true;
+                out.push((k, v));
+            }
+            None => rest.push(v),
+        }
+    }
+    for v in rest {
+        if let Some(k) = used.iter().position(|u| !u) {
+            used[k] = true;
+            out.push((k, v));
+        }
+    }
+    out
+}
+
+/// Linux: whether an evdev ABS code is a controller's axis. A hat (ABS_HAT0X..3Y) is read
+/// as its buttons; a keyboard's or a macro keypad's volume knob (ABS_VOLUME, ABS_PROFILE),
+/// a tablet's pressure, distance and tilt and the touch codes are no axes at all - taking
+/// the first free slot, X, the stray axis of a macro keypad steered the bus (#868).
+/// ABS_MISC and the codes after it are kept: Linux puts a device's vendor-defined analog
+/// axes there.
+fn controller_abs(code: u32) -> bool {
+    matches!(code & 0xFFFF, 0x00..=0x0F | 0x28..=0x2E)
+}
+
+/// OMSI stores DirectInput's product name; the system's may differ in spacing and case.
+fn normalized_device_name(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
+pub fn names_match(a: &str, b: &str) -> bool {
+    // (letters of any script: a name of Cyrillic or Chinese letters only was empty here and
+    // matched nothing)
+    let (a, b) = (normalized_device_name(a), normalized_device_name(b));
+    !a.is_empty() && !b.is_empty() && (a == b || a.contains(&b) || b.contains(&a))
+}
+
+/// Whether a gamepad button still drives its default (`gamepad_profile`). A pad nobody set
+/// buttons up for keeps all its defaults; once the player binds a button, only that button
+/// stops driving its default and the others go on - binding one button used to take every
+/// default away, leaving a pad that did nothing until each button was set by hand. Where the
+/// button's number in the file is not known, any bound button of the pad turns the defaults
+/// off, as before.
+fn preset_applies(cfg: Option<&DeviceCfg>, number: Option<usize>) -> bool {
+    let Some(cfg) = cfg else { return true };
+    match number {
+        Some(n) => cfg.actions_of(n).is_empty(),
+        None => !cfg.buttons.iter().any(|b| !b.0.is_empty()),
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn force_axis_reversed(cfg: Option<&DeviceCfg>, axis: Option<usize>) -> bool {
+    axis.and_then(|axis| cfg.and_then(|d| d.axes.get(axis).copied().flatten()))
+        .is_some_and(|(function, reversed)| function == Func::Steering && reversed)
+}
+
+fn feedback_inverted(cfg: Option<&DeviceCfg>, global: bool, axis_reversed: bool) -> bool {
+    cfg.and_then(|d| d.ff_invert).unwrap_or(global) ^ axis_reversed
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn calibrated_steering_reversed(cfg: Option<&DeviceCfg>) -> bool {
+    // Linux previously applied the global sign directly; preserve it for uncalibrated wheels.
+    cfg.filter(|d| d.ff_invert.is_some())
+        .and_then(|d| {
+            d.axes
+                .iter()
+                .flatten()
+                .find(|(function, _)| *function == Func::Steering)
+        })
+        .is_some_and(|(_, reversed)| *reversed)
+}
+
+/// The button's number on its device as DirectInput counts them (and `gamectrler.cfg` with
+/// it), from the system's code for it: the HID button usage on macOS (page 9, from 1), the
+/// evdev key code on Linux (BTN_JOYSTICK.. and BTN_TRIGGER_HAPPY.. for a wheel's or
+/// joystick's buttons, BTN_GAMEPAD.. for a pad's), the button index on Windows. It used to be
+/// the place among the buttons pressed so far - the first button ever pressed was "button 1"
+/// whichever it was. None on Windows for a code that is no button (gilrs turns the analog
+/// triggers, axis codes, into button events too: they are pedals, not numbered buttons), and
+/// on macOS for an axis' code (a DualSense's L2 and R2 came in as buttons 1 and 2, the
+/// numbers of its square and cross: their place among the codes; they are axes).
+pub fn button_number(pad: &gilrs::Gamepad, code: gilrs::ev::Code) -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    if evdev_axis_code(code.into_u32()) {
+        return None;
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(n) = declared_button_index(pad.name(), code.into_u32()) {
+        return Some(n);
+    }
+    if cfg!(windows) {
+        return code_button(code.into_u32());
+    }
+    if cfg!(target_os = "macos") && mac_axis_code(code.into_u32()) {
+        return None;
+    }
+    code_button(code.into_u32())
+        .or_else(|| button_slots::stable_unknown_button(pad.name(), code.into_u32()))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn evdev_axis_code(code: u32) -> bool {
+    code >> 16 == 3
+}
+
+#[cfg(target_os = "linux")]
+fn with_declared<R>(name: &str, f: impl FnOnce(&[u32]) -> R) -> Option<R> {
+    static DECLARED: std::sync::Mutex<Vec<(String, Option<Vec<u32>>)>> =
+        std::sync::Mutex::new(Vec::new());
+    let mut cache = DECLARED.lock().unwrap_or_else(|e| e.into_inner());
+    if !cache.iter().any(|(n, _)| n == name) {
+        cache.push((name.to_string(), declared_buttons(name)));
+    }
+    cache.iter().find(|(n, _)| n == name)?.1.as_deref().map(f)
+}
+
+#[cfg(target_os = "linux")]
+fn declared_button_index(name: &str, code: u32) -> Option<usize> {
+    button_slots::with_declared(name, |codes| button_index(codes, code & 0xFFFF)).flatten()
+}
+
+/// The button number of an evdev key code of a device read from evdev (`evdev_buttons`).
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+pub fn evdev_button_number(name: &str, code: u32) -> Option<usize> {
+    declared_button_index(name, code)
+        .or_else(|| code_button(code))
+        .or_else(|| button_slots::stable_unknown_button(name, code))
+}
+
+#[cfg(target_os = "linux")]
+pub fn declared_button_count(name: &str) -> usize {
+    button_slots::with_declared(name, button_count).unwrap_or(0)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn button_count(declared: &[u32]) -> usize {
+    declared
+        .iter()
+        .filter_map(|c| button_index(declared, *c).or_else(|| code_button(*c)))
+        .map(|n| n + 1)
+        .max()
+        .unwrap_or(0)
+        .min(128)
+}
+
+#[cfg(target_os = "linux")]
+fn declared_buttons(name: &str) -> Option<Vec<u32>> {
+    let mut nodes: Vec<std::path::PathBuf> = std::fs::read_dir("/sys/class/input")
+        .ok()?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("event"))
+        })
+        .collect();
+    nodes.sort();
+    let named: Vec<(String, Vec<u32>)> = nodes
+        .iter()
+        .filter_map(|p| {
+            let dev_name = std::fs::read_to_string(p.join("device/name"))
+                .ok()?
+                .trim()
+                .to_string();
+            let bitmap = std::fs::read_to_string(p.join("device/capabilities/key")).ok()?;
+            let codes = key_bitmap_buttons(&bitmap);
+            (names_match(&dev_name, name) && !codes.is_empty()).then_some((dev_name, codes))
+        })
+        .collect();
+    named
+        .iter()
+        .find(|(n, _)| n == name)
+        .or(named.first())
+        .map(|(_, c)| c.clone())
+}
+
+#[cfg(target_os = "macos")]
+fn declared_buttons(name: &str) -> Option<Vec<u32>> {
+    use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFSet, CFString};
+    use objc2_io_kit::{IOHIDDevice, IOHIDElement, IOHIDElementType, IOHIDManager};
+    use std::ptr::NonNull;
+
+    fn string_prop(device: &IOHIDDevice, key: &str) -> Option<String> {
+        let v = device.property(&CFString::from_str(key))?;
+        v.downcast::<CFString>().ok().map(|s| s.to_string())
+    }
+
+    let manager = IOHIDManager::new(None, 0);
+    let matcher = |usage: i32| -> CFRetained<CFDictionary<CFString, CFNumber>> {
+        let (pk, uk) = (
+            CFString::from_static_str("DeviceUsagePage"),
+            CFString::from_static_str("DeviceUsage"),
+        );
+        let (pv, uv) = (CFNumber::new_i32(1), CFNumber::new_i32(usage));
+        CFDictionary::from_slices(&[&*pk, &*uk], &[&*pv, &*uv])
+    };
+    let matchers = CFArray::from_retained_objects(&[matcher(4), matcher(5), matcher(8)]);
+    unsafe { manager.set_device_matching_multiple(Some(matchers.as_opaque())) };
+    if manager.open(0) != 0 {
+        return None;
+    }
+    let set = manager.devices()?;
+    let set: &CFSet = &set;
+    let n = set.count();
+    let mut raw: Vec<*const std::ffi::c_void> = vec![std::ptr::null(); n.max(0) as usize];
+    unsafe { set.values(raw.as_mut_ptr()) };
+
+    for p in raw {
+        let Some(p) = NonNull::new(p as *mut IOHIDDevice) else {
+            continue;
+        };
+        let device: CFRetained<IOHIDDevice> = unsafe { CFRetained::retain(p) };
+        let dev_name = string_prop(&device, "Product").unwrap_or_default();
+        if !names_match(&dev_name, name) {
+            continue;
+        }
+        let Some(elements) = (unsafe { device.matching_elements(None, 0) }) else {
+            continue;
+        };
+        let elements: CFRetained<CFArray<IOHIDElement>> =
+            unsafe { CFRetained::cast_unchecked(elements) };
+        let mut codes = Vec::new();
+        let mut cookies = Vec::new();
+        for e in elements.iter() {
+            if cookies.contains(&e.cookie()) {
+                continue;
+            }
+            cookies.push(e.cookie());
+            let t = e.r#type();
+            let page = e.usage_page();
+            if t == IOHIDElementType::Input_Button || page == 9 {
+                let usage = e.usage();
+                codes.push((page << 16) | usage);
+            }
+        }
+        if !codes.is_empty() {
+            return Some(codes);
+        }
+    }
+    None
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub fn key_bitmap_buttons(bitmap: &str) -> Vec<u32> {
+    let words: Vec<u64> = bitmap
+        .split_whitespace()
+        .rev()
+        .filter_map(|w| u64::from_str_radix(w, 16).ok())
+        .collect();
+    (0x100..words.len() as u32 * 64)
+        .filter(|b| words[*b as usize / 64] >> (b % 64) & 1 != 0)
+        .collect()
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn button_index(declared: &[u32], code: u32) -> Option<usize> {
+    // (the table's numbers when every button is in it - but not for a device whose buttons
+    // are all BTN_TRIGGER_HAPPY ones: its first button is the table's 17th, and it listed
+    // sixteen buttons it does not have, #1879; joydev and DirectInput count it from 1)
+    let in_low_table = |c: &u32| (0x100..=0x13e).contains(&(c & 0xFFFF));
+    if declared.iter().all(|c| code_button(*c).is_some()) && declared.iter().any(in_low_table) {
+        return None;
+    }
+    declared.iter().position(|c| *c == code)
+}
+
+pub fn code_button(code: u32) -> Option<usize> {
+    // gilrs' D-pad (Button codes u32::MAX-3.. up, right, down, left) is the pad's hat,
+    // numbered as DirectInput's first hat
+    if code >= u32::MAX - 3 {
+        return Some(HAT_BUTTONS + (code - (u32::MAX - 3)) as usize);
+    }
+    let (hi, lo) = (code >> 16, (code & 0xFFFF) as usize);
+    if cfg!(target_os = "macos") || (cfg!(test) && hi == 9) {
+        (hi == 9 && lo >= 1).then(|| lo - 1)
+    } else if cfg!(target_os = "linux") || cfg!(target_os = "android") {
+        match lo {
+            0x120..=0x12f => Some(lo - 0x120),
+            0x2c0..=0x2ff => Some(16 + lo - 0x2c0),
+            0x130..=0x13e => Some(lo - 0x130),
+            0x100..=0x109 => Some(lo - 0x100),
+            0x150..=0x151 => Some(16 + 64 + lo - 0x150),
+            0x220..=0x223 => Some(HAT_BUTTONS + lo - 0x220),
+            _ => None,
+        }
+    } else if cfg!(windows) {
+        (hi == 0).then_some(lo)
+    } else {
+        None
+    }
+}
+
+/// An axis' characteristic from its gamectrler.cfg flags, on 0..1 (after the inversion),
+/// as Omsi.exe applies it (poll sub_6466b8): 2 extends the range by a quarter, 4 is
+/// degressive, 8 progressive, 0x10 makes either of them symmetric round the centre.
+pub fn axis_shape(v: f32, flags: i32) -> f32 {
+    use std::f32::consts::PI;
+    let mut v = v;
+    if flags & 2 != 0 {
+        v = v * 1.25 - 0.125;
+    }
+    let bi = flags & 0x10 != 0;
+    if flags & 4 != 0 {
+        v = if bi {
+            ((v - 0.5) * PI).sin() * 0.5 + 0.5
+        } else {
+            (v * PI * 0.5).sin()
+        };
+    } else if flags & 8 != 0 {
+        v = if bi {
+            let d = (v - 0.5) * 2.0;
+            0.5 + d.signum() * d * d * 0.5
+        } else {
+            v * v
+        };
+    }
+    v.clamp(0.0, 1.0)
+}
+
+/// The characteristics the set-up offers, with their flag bits (Omsi.exe's combo, 0x652ac4).
+pub const AXIS_SHAPES: [(&str, i32); 5] = [
+    ("Linear", 0),
+    ("Progressive", 8),
+    ("Degressive", 4),
+    ("Bi-progressive", 8 | 0x10),
+    ("Bi-degressive", 4 | 0x10),
+];
+
+#[path = "controllers/button_slots.rs"]
+mod button_slots;
+
+#[cfg(test)]
+pub(crate) use button_slots::{
+    declared_button_ids, set_declared_buttons, stable_unknown_button_in,
+};
+
+#[cfg(test)]
+#[path = "controllers/unit_tests.rs"]
+mod unit_tests;
+
+#[cfg(test)]
+mod hot_reload_tests;
+
+#[cfg(test)]
+#[path = "controllers/dead_zone_tests.rs"]
+mod dead_zone_tests;
+
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+#[path = "controllers/hat_tests.rs"]
+mod hat_tests;
