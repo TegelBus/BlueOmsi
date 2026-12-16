@@ -15,7 +15,7 @@ fn load(tag: &str) -> (Plugins, std::path::PathBuf) {
     }
     // (no pursuits: a stop then always stops)
     std::fs::create_dir_all(d.join("police/data")).unwrap();
-    std::fs::write(d.join("police/data/settings.json"), r#"{"pursuits": false}"#).unwrap();
+    std::fs::write(d.join("police/data/settings.json"), r#"{"pursuits": false, "rate": 30}"#).unwrap();
     let p = Plugins::load(&[d.clone()], &HostConfig::default());
     assert_eq!(p.lua.len(), 1, "police did not load");
     (p, d)
@@ -71,7 +71,7 @@ fn the_police_mod_goes_on_duty_takes_a_call_and_stops_a_car() {
         }
     }
     no_errors(&g);
-    assert!(offered, "no call offered");
+    assert!(offered, "no call offered: {:?}", g.messages);
     p.ui.borrow_mut().click(owner, "meldkamer", Some("accept"));
     p.frame(&mut g);
     p.frame(&mut g);

@@ -312,6 +312,87 @@ local function backup_tick()
 end
 
 -------------------------------------------------------------------------------------------
+-- service vehicles that drive in (an ambulance, a tow truck)
+
+local services = {}   -- { id, kind, x, y, call, arrived, since, on_arrive }
+
+local SERVICE_MODELS = {
+  ambulance = { "Krankenwagen", "RTW", "Ambulance", "Ambulanz", "KTW" },
+  tow = { "Abschlepp", "Tow", "Berger", "ADAC", "Pannenhilfe" },
+}
+local SERVICE_NAMES = { ambulance = "Ambulance", tow = "Tow truck" }
+
+-- Sends a vehicle of `kind` to (x, y): it appears some 400 m away on a road and drives in
+-- with priority; `on_arrive(id)` runs when it is there. False when none could be put on the road.
+local function send_service(kind, x, y, c, on_arrive)
+  local z = omsi.map.ground(x, y) or 0
+  local id
+  for _ = 1, 12 do
+    local a = math.random() * math.pi * 2
+    local r = 300 + math.random() * 200
+    local sx, sy = x + math.sin(a) * r, y + math.cos(a) * r
+    local lane = omsi.map.lane(sx, sy)
+    if lane and lane.distance and lane.distance < 8 then
+      for _, model in ipairs(SERVICE_MODELS[kind] or {}) do
+        id = omsi.traffic.spawn({ x = sx, y = sy, z = z }, { model = model, speed = 30 })
+        if id then break end
+      end
+      -- (no such model on this map: any vehicle, with its lights by the mod)
+      if not id then id = omsi.traffic.spawn({ x = sx, y = sy, z = z }, { speed = 30 }) end
+      if id then break end
+    end
+  end
+  if not id then return false end
+  if HAS_GOALS then omsi.traffic.drive_to(id, { x = x, y = y, z = z }) end
+  pcall(omsi.set_other_var, id, "TrafficPriority", 1)
+  services[#services + 1] = { id = id, kind = kind, x = x, y = y, call = c, arrived = false, since = S.t, on_arrive = on_arrive }
+  toast(SERVICE_NAMES[kind] .. " is on its way.", SERVICE_NAMES[kind], LIGHT)
+  return true
+end
+
+local function services_tick()
+  for i = #services, 1, -1 do
+    local sv = services[i]
+    local car = omsi.traffic.get(sv.id)
+    if not car then
+      table.remove(services, i)
+    else
+      local d = dist(car.x, car.y, sv.x, sv.y)
+      if not sv.arrived and (d < 30 or S.t - sv.since > 240) then
+        sv.arrived = true
+        if HAS_GOALS then omsi.traffic.clear_goal(sv.id) end
+        if HAS_STOP then omsi.traffic.pull_over(sv.id) end
+        props.blue("svc" .. sv.id, car.x, car.y, 2.0)
+        toast(SERVICE_NAMES[sv.kind] .. " is on scene.", SERVICE_NAMES[sv.kind], LIGHT)
+        sound("piep.wav")
+        if sv.on_arrive then sv.on_arrive(sv.id) end
+      elseif sv.arrived then
+        props.blue("svc" .. sv.id, car.x, car.y, 2.0)
+      end
+    end
+  end
+end
+
+-- A service vehicle leaves (released, then off the road out of sight).
+local function service_leave(id)
+  for i, sv in ipairs(services) do
+    if sv.id == id then
+      table.remove(services, i)
+      props.clear("svc" .. id)
+      if HAS_STOP then omsi.traffic.release(id) end
+      omsi.after(25, function() omsi.traffic.remove(id) end)
+      return
+    end
+  end
+end
+
+local function services_clear(c)
+  for i = #services, 1, -1 do
+    if not c or services[i].call == c then service_leave(services[i].id) end
+  end
+end
+
+-------------------------------------------------------------------------------------------
 -- calls
 
 local KINDS = {
@@ -399,11 +480,11 @@ local UNIT_CALLS = {
   ["Community Policing"] = { overlast = true, verdacht = true, winkel = true, controle = true, pech = true },
 }
 
-local function pick_kind()
+local function pick_kind(no_target)
   local only = UNIT_CALLS[settings.unit or ""]
   local list = {}
   for _, k in ipairs(KINDS) do
-    if not only or only[k.id] then list[#list + 1] = k end
+    if (not only or only[k.id]) and not (no_target and k.target) then list[#list + 1] = k end
   end
   if #list == 0 then list = KINDS end
   local sum = 0
@@ -449,7 +530,23 @@ local function offer_call()
         pool[#pool + 1] = car
       end
     end
-    if #pool == 0 then call_no = call_no - 1; schedule_next(); return end
+    if #pool == 0 then
+      -- (no car to be the stolen one: another kind of call)
+      k = pick_kind(true)
+      c.kind, c.stay_left = k, k.stay
+      c.text = string.format(k.text, street)
+      if k.stage then k.stage(c) end
+    end
+  end
+  if k.target then
+    local x, y = me()
+    local pool = {}
+    for _, car in ipairs(omsi.traffic.list(settings.max_dist) or {}) do
+      local d = dist(x, y, car.x, car.y)
+      if car.kind == "car" and d > math.min(250, settings.min_dist) and not (S.backup and car.id == S.backup.id) then
+        pool[#pool + 1] = car
+      end
+    end
     local car = pool[math.random(#pool)]
     c.target_id, c.target_plate = car.id, names.plate()
     c.x, c.y = car.x, car.y
@@ -500,18 +597,24 @@ local function finish(outcome)
   toast(outcome.text .. ". " .. settings.callsign .. " is available again.", "Call " .. c.no .. " closed", GREEN)
   sound("piep.wav")
   if outcome.tow and #c.spawned > 0 then
-    -- the tow truck comes for the cars: they go in half a minute
+    -- a tow truck drives in; half a minute after it is there, the cars are gone
     local ids = c.spawned
     c.spawned = {}
-    toast("The tow truck is on its way and will take the vehicles.", "Towing")
-    omsi.after(30, function()
-      for _, id in ipairs(ids) do
-        if HAS_STOP then omsi.traffic.release(id) end
-        omsi.traffic.remove(id)
-      end
-    end)
+    local function towed()
+      omsi.after(30, function()
+        for _, id in ipairs(ids) do
+          if HAS_STOP then omsi.traffic.release(id) end
+          omsi.traffic.remove(id)
+        end
+      end)
+    end
+    if not send_service("tow", c.x, c.y, nil, function(tid) towed(); omsi.after(40, function() service_leave(tid) end) end) then
+      toast("The tow truck will take the vehicles.", "Towing")
+      towed()
+    end
   end
   clear_call(c)
+  omsi.after(20, function() services_clear(c) end)
   S.call = nil
   S.status = "Available"
   if S.priority then set_priority(false) end
@@ -531,15 +634,7 @@ local function stage(c)
     end
   end
   if c.ambulance then
-    for _, model in ipairs({ "Krankenwagen", "RTW", "Ambulance", "Ambulanz" }) do
-      local id = omsi.traffic.spawn({ x = c.x, y = c.y - 14, z = z }, { model = model, speed = 0 })
-      if id then
-        c.spawned[#c.spawned + 1] = id
-        if HAS_STOP then omsi.traffic.pull_over(id) end
-        pcall(omsi.set_other_var, id, "TrafficPriority", 1)
-        break
-      end
-    end
+    send_service("ambulance", c.x, c.y, c)
   end
   if c.kind.person and omsi.people and omsi.people.spawn then
     -- someone on the walkway beside the road
@@ -949,6 +1044,12 @@ local function panel()
           if ok then add(btn("out" .. i, o.text, "check_circle")) end
         end
       end
+      if c.arrived then
+        add({ type = "row", children = {
+          { type = "button", id = "req_amb", text = c.amb_sent and "Ambulance sent" or "Request ambulance", icon = "emergency_home", grow = true },
+          { type = "button", id = "req_tow", text = c.tow_sent and "Tow truck sent" or "Request tow truck", icon = "directions_car", grow = true },
+        } })
+      end
       add({ type = "button", id = "drop", text = "Hand back call", icon = "arrow_back" })
     end
 
@@ -1086,6 +1187,23 @@ omsi.on("ui_click", function(p, el)
       if S.call.person and o.arrest then S.call.person.gone = true end
       finish(o)
     end
+  elseif el == "req_amb" and S.call and not S.call.amb_sent then
+    S.call.amb_sent = send_service("ambulance", S.call.x, S.call.y, S.call)
+    if not S.call.amb_sent then toast("No ambulance is available.", "Ambulance", RED) end
+  elseif el == "req_tow" and S.call and not S.call.tow_sent then
+    local c = S.call
+    c.tow_sent = send_service("tow", c.x, c.y, c, function(tid)
+      local ids = c.spawned
+      c.spawned = {}
+      omsi.after(30, function()
+        for _, id in ipairs(ids) do
+          if HAS_STOP then omsi.traffic.release(id) end
+          omsi.traffic.remove(id)
+        end
+      end)
+      omsi.after(40, function() service_leave(tid) end)
+    end)
+    if not c.tow_sent then toast("No tow truck is available.", "Tow truck", RED) end
   elseif el == "p_id" or el == "statement" then act()
   elseif el == "p_search" and S.call and S.call.person then
     S.call.person.searched = true; sound("piep.wav")
@@ -1156,6 +1274,7 @@ local function tick()
   end
   backup_tick()
   chase_tick()
+  services_tick()
   -- the navigator's route: to the suspect, to the call, or none
   if S.chase then
     local car = omsi.traffic.get(S.chase.id)
