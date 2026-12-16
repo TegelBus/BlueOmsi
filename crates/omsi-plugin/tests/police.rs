@@ -158,7 +158,7 @@ fn the_police_mod_on_foot_with_priority_and_backup() {
     assert!(toasted(&p, "No unit"), "backup without a car");
     // out of the vehicle: on foot, the panel and the keys still work
     g.vehicle = false;
-    g.view = "ego".into();
+    g.view = "foot".into();
     for _ in 0..6 {
         p.frame(&mut g);
     }

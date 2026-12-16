@@ -124,10 +124,10 @@ end
 -- where the player is: in a vehicle, or on foot (the walking camera)
 
 local function me()
-  -- walking: the walking camera ("ego") is where the player is, even while the game still
+  -- walking: the walking camera (view "foot") is where the player is, even while the game still
   -- counts the bus as theirs
   local cam = omsi.camera and omsi.camera.get()
-  if cam and cam.x and (cam.view == "ego" or not omsi.has_vehicle()) then
+  if cam and cam.x and (cam.view == "foot" or cam.view == "ego" or cam.view == "walk" or not omsi.has_vehicle()) then
     return cam.x, cam.y, cam.z, cam.yaw or 0, true
   end
   if omsi.has_vehicle() then
