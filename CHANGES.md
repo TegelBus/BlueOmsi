@@ -1,0 +1,70 @@
+# BlueOmsi changes
+
+What changed in each version of BlueOmsi. The newest version is at the top. These notes are
+also the release notes on GitHub and appear in the launcher's update dialog.
+
+(`CHANGELOG.md` is the engine's own changelog from openOMSI.)
+
+How to add to it: write each change under `## Unreleased`. When a release is published, the
+release workflow turns that heading into the version number and starts a new, empty
+`## Unreleased`.
+
+## Unreleased
+
+## 1.0.3
+
+### New
+
+- **Force a call**: press **Ctrl+N** while on duty and dispatch gives you a call right away.
+  In the panel, **Force a call** does the same, and **Choose a call** opens a list of all 19
+  calls so you can pick one.
+
+### Fixes
+
+- **A driver you order out stays out**: they used to vanish after about ten seconds of
+  standing behind their car. Now they stay until you let them go, arrest them or the stop ends.
+- People at a call (witnesses, suspects) stay on scene until the call is closed. People
+  who are let go walk away first, then disappear.
+
+## 1.0.2
+
+### New
+
+- **Installer**: `BlueOmsi-<version>-windows-x64-setup.exe` puts BlueOmsi in the Start menu
+  and, if you want, on the desktop. It needs no administrator rights and adds an uninstaller.
+  The zip is still there for anyone who prefers it.
+- **BlueOmsi.exe** is now the program you start, with BlueOmsi's own icon.
+- **Order the driver out** (**Ctrl+O**) during a traffic stop. The driver gets out on the kerb
+  side and stands behind the car. You can search them, arrest them (they walk to your car and
+  get in the back; their car is towed away later) or let them go (they get back in and drive off).
+- **Six new calls**, 19 in all: burglary in progress, fight, drunk person, abandoned vehicle,
+  hit and run (with a witness and an ambulance) and an animal on the road. All calls work on
+  every map.
+- **Website**: https://tegelbus.github.io/BlueOmsi/
+
+## 1.0.1
+
+### New
+
+- **Shift screen** in the launcher: choose your area, unit, vehicle and shift, then press
+  START SHIFT. No more bus lines or timetables.
+- **New launcher look**: a precinct terminal with a command bar and a status strip.
+- **The navigator routes you** to each call and to the suspect.
+- **Backup, ambulances and tow trucks** drive in with lights and siren, and traffic makes way.
+- **Pursuits**: now and then a driver does not stop. Box the car in to end the chase.
+- **Other units** patrol the streets and talk on the radio.
+- **Shift report** when you go off duty, and **ranks** from Cadet to Chief Inspector.
+- New calls: missing person (search on foot), road rage, shoplifting, injury collision,
+  stolen vehicle (ANPR) and DUI checkpoint.
+- The police mod is fully in English.
+
+### Fixes
+
+- Being on foot is recognised again, so papers and breath tests work at the driver's window.
+- Distance to a car is measured to its body, not its centre.
+
+## 1.0.0
+
+- The first BlueOmsi: a police simulator on the openOMSI engine with its own launcher, a
+  blue-on-black look and the police mod (duty, calls, traffic stops, plate and licence
+  checks, breath tests, speed gun, priority, backup).

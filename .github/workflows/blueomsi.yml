@@ -184,6 +184,18 @@ jobs:
       - name: Publish v${{ env.VERSION }}
         run: |
           ls -l out
-          notes="BlueOmsi $VERSION for Windows (x64), with the launcher and the police mod. Download BlueOmsi-$VERSION-windows-x64-setup.exe and run it: BlueOmsi lands in the Start menu and on the desktop, no administrator rights needed (or unzip the BlueOmsi zip and start BlueOmsi.exe). BlueOmsi is an independent fork of openOMSI (AGPL-3.0); the source code is in this repository."
+          # what changed: this version's section of CHANGES.md (or its Unreleased section)
+          changes=$(python3 -I scripts/release/changes.py notes "$VERSION")
+          install="**Install:** download BlueOmsi-$VERSION-windows-x64-setup.exe and run it: BlueOmsi lands in the Start menu and on the desktop, no administrator rights needed. Already installed? The launcher offers the update by itself. BlueOmsi is an independent fork of openOMSI (AGPL-3.0); the source code is in this repository."
+          notes=$(printf '%s\n\n---\n\n%s\n' "${changes:-Fixes and improvements.}" "$install")
           gh release create "v$VERSION" out/*-setup.exe out/*.zip out/*-manifest.json* --title "BlueOmsi $VERSION" --notes "$notes" --target "$GITHUB_SHA" 2>/dev/null \
             || gh release create "v$VERSION" out/*-setup.exe out/*.zip --title "BlueOmsi $VERSION" --notes "$notes" --target "$GITHUB_SHA"
+      # CHANGES.md: the Unreleased section is now this version's
+      - name: Stamp CHANGES.md
+        run: |
+          if [ "$(python3 -I scripts/release/changes.py stamp "$VERSION")" = stamped ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+            git commit -qam "CHANGES.md: $VERSION"
+            git push origin HEAD:main || echo "::warning::CHANGES.md not stamped (main moved on); rename its Unreleased heading to $VERSION by hand"
+          fi
