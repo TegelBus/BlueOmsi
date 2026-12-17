@@ -107,6 +107,7 @@ impl PeopleSim {
             ai_riders_due: HashMap::new(),
             last_door_open: HashMap::new(),
             runner_rolls: HashMap::new(),
+            held: Default::default(),
             holds: Vec::new(),
             ai_requests: Vec::new(),
             tickets: None,
@@ -410,6 +411,7 @@ impl PeopleSim {
                 && !self.seen(p.position)
                 && !self.near_a_lan_player(p.position)
                 && !self.put_out(p.id)
+                && !self.held.contains(&p.id)
         });
         match free {
             Some(i) => {
@@ -1168,6 +1170,8 @@ impl PeopleSim {
             return false;
         }
         p.state = State::Leaving { to };
+        p.t_state = 0.0;
+        self.held.insert(id);
         true
     }
 
@@ -1179,9 +1183,15 @@ impl PeopleSim {
         if matches!(self.people[i].state, State::Pax(_)) || self.people[i].puppet.is_some() {
             return false;
         }
+        self.held.remove(&id);
         self.release(i);
         let p = self.people.swap_remove(i);
         self.retire(&p);
         true
+    }
+
+    /// Person `id` stays where a plugin puts them (`held`).
+    pub fn hold(&mut self, id: u32) {
+        self.held.insert(id);
     }
 }

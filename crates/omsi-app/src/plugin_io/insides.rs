@@ -311,7 +311,11 @@ pub(crate) fn people_spawn(
     let i = h
         .sim
         .spawn(&**data, glam::DVec3::from_array(pos), heading, state)?;
-    h.sim.people.get(i).map(|p| i64::from(p.id))
+    // (a plugin's people stay until the plugin removes them: a driver told out of the car
+    // vanished after ten seconds standing there)
+    let id = h.sim.people.get(i)?.id;
+    h.sim.hold(id);
+    Some(i64::from(id))
 }
 
 pub(crate) fn traffic_spawn(

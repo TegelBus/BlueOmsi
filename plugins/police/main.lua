@@ -52,6 +52,7 @@ local settings = omsi.plugin.settings({
   { key = "key_priority", type = "text", label = "Key: priority (lights and siren)", default = "Ctrl+KeyY" },
   { key = "key_backup", type = "text", label = "Key: backup", default = "Ctrl+KeyB" },
   { key = "key_out", type = "text", label = "Key: order the driver out", default = "Ctrl+KeyO" },
+  { key = "key_force", type = "text", label = "Key: force a call (dispatch one now)", default = "Ctrl+KeyN" },
 }, "Police")
 
 local HAS_STOP = omsi.traffic.pull_over ~= nil
@@ -582,10 +583,13 @@ end
 
 local function prio_code(k) return (k.prio == 1) and "A1" or ((k.prio == 2) and "A2" or "B") end
 
-local function offer_call()
+local function offer_call(forced)
   local px, py, street, limit = road_point()
-  if not px then schedule_next(); return end
-  local k = pick_kind()
+  if not px then
+    if forced then toast("No road found near you for a call. Drive on a little and try again.", "Dispatch") end
+    schedule_next(); return
+  end
+  local k = forced or pick_kind()
   call_no = call_no + 1
   omsi.storage.set("call_no", call_no)
   local c = {
@@ -633,6 +637,14 @@ local function offer_call()
   note("Call " .. c.no .. ": " .. k.title .. " (" .. street .. ")")
 end
 
+-- A call right now (a kind of call, or any for the unit): from the panel or the key.
+local function force_call(k)
+  if not S.duty then toast("Go on duty first (" .. keyname(settings.key_duty) .. ").", "Dispatch"); return end
+  if S.call then toast("Finish or hand back your current call first.", "Dispatch"); return end
+  S.offer, S.next_call, S.pick = nil, nil, false
+  offer_call(k)
+end
+
 local function clear_call(c)
   if not c then return end
   for _, id in ipairs(c.spawned) do
@@ -640,6 +652,11 @@ local function clear_call(c)
     if c.kind.id == "ongeval" or c.kind.id == "pech" then omsi.traffic.remove(id) end
   end
   props.clear("call" .. c.no)
+  -- the people of the call (they stay until taken away: not those led off or walking away)
+  local per = c.person
+  if per and per.id and not per.gone and not per.leaving and omsi.people and omsi.people.remove then
+    omsi.people.remove(per.id)
+  end
 end
 
 local function accept()
@@ -1362,6 +1379,23 @@ local function panel()
     if not S.offer and not S.call and not S.stop then
       add({ type = "text", text = "Available. Waiting for a call...", size = 13, color = GREY })
     end
+    if not S.call then
+      add({ type = "row", children = {
+        { type = "button", id = "force", text = "Force a call  (" .. keyname(settings.key_force) .. ")", icon = "bolt", grow = true },
+        { type = "button", id = "pick", text = S.pick and "Close list" or "Choose a call", icon = "list", grow = true },
+      } })
+      if S.pick then
+        for i = 1, #KINDS, 2 do
+          local row = {}
+          for j = i, math.min(i + 1, #KINDS) do
+            local k = KINDS[j]
+            row[#row + 1] = { type = "button", id = "force_" .. k.id, text = prio_code(k) .. "  " .. k.title, grow = true,
+              color = k.prio == 1 and RED or nil }
+          end
+          add({ type = "row", children = row })
+        end
+      end
+    end
     if S.laser then add(small(string.format("Last reading: %d km/h (limit %d)", S.laser.speed, S.laser.limit))) end
     add({ type = "row", children = {
       { type = "button", id = "prio", text = S.priority and "Priority off" or "Priority on", icon = "campaign", grow = true, color = S.priority and RED or nil },
@@ -1428,6 +1462,12 @@ omsi.on("ui_click", function(p, el)
   if el == "duty" then set_duty(not S.duty)
   elseif el == "accept" then accept()
   elseif el == "decline" then decline()
+  elseif el == "force" then force_call()
+  elseif el == "pick" then S.pick = not S.pick
+  elseif el:sub(1, 6) == "force_" then
+    for _, k in ipairs(KINDS) do
+      if "force_" .. k.id == el then force_call(k) end
+    end
   elseif el == "prio" then set_priority(not S.priority)
   elseif el == "backup" then backup_toggle()
   elseif el == "drop" then
@@ -1441,10 +1481,12 @@ omsi.on("ui_click", function(p, el)
         into_my_car(per.id, per.who and per.who.name)
       elseif per and per.id and omsi.people.walk_to then
         -- the others go on their way
+        per.leaving = true
         local x, y = me()
         if x then
           local a = math.random() * math.pi * 2
-          omsi.people.walk_to(per.id, { x = per.x + math.sin(a) * 40, y = per.y + math.cos(a) * 40, z = omsi.map.ground(per.x, per.y) or 0 })
+          escort(per.id, per.x + math.sin(a) * 40, per.y + math.cos(a) * 40, nil,
+            function(pid) if omsi.people.remove then omsi.people.remove(pid) end end)
         end
       end
       finish(o)
@@ -1595,6 +1637,7 @@ local function bind()
   on(settings.key_priority, function() if S.duty then set_priority(not S.priority) end end)
   on(settings.key_backup, function() if S.duty then backup_toggle() end end)
   on(settings.key_out, function() if S.duty then order_out() end end)
+  on(settings.key_force, function() force_call() end)
 end
 bind()
 omsi.on("setting", function(key) if key:sub(1, 4) == "key_" then bind() end end)

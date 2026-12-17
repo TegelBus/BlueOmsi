@@ -296,3 +296,30 @@ fn a_driver_is_ordered_out_searched_and_arrested_without_errors() {
     ctrl(&mut p, &mut g, "KeyD");
     no_errors(&g);
 }
+
+#[test]
+fn a_call_is_forced_by_key_and_from_the_list() {
+    let (mut p, _d) = load("police-force");
+    let mut g = Game::new();
+    p.frame(&mut g);
+    let owner = p.ui.borrow().panels()[0].owner;
+    ctrl(&mut p, &mut g, "KeyD");
+    // at once, not after a wait
+    ctrl(&mut p, &mut g, "KeyN");
+    assert!(toasted(&p, "Call "), "no call forced: {:?}", g.messages);
+    // a chosen kind from the panel's list, replacing the offer
+    p.ui.borrow_mut().click(owner, "meldkamer", Some("pick"));
+    p.frame(&mut g);
+    p.ui.borrow_mut().click(owner, "meldkamer", Some("force_inbraak"));
+    p.frame(&mut g);
+    assert!(toasted(&p, "Burglary"), "no burglary call");
+    p.ui.borrow_mut().click(owner, "meldkamer", Some("accept"));
+    p.frame(&mut g);
+    // not while a call is being worked on
+    ctrl(&mut p, &mut g, "KeyN");
+    assert!(toasted(&p, "Finish or hand back"));
+    for _ in 0..20 {
+        p.frame(&mut g);
+    }
+    no_errors(&g);
+}

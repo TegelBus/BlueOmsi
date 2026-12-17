@@ -274,6 +274,7 @@ impl PeopleSim {
         let pos2 = self.people[i].position.truncate();
         // somebody walking on towards ground that is not loaded goes
         if self.people[i].place == Place::Ground
+            && !self.held.contains(&self.people[i].id)
             && self.people[i].vel.length_squared() > 1e-4
             && !world.has_ground(pos2.x, pos2.y)
         {
@@ -355,6 +356,10 @@ impl PeopleSim {
             // stood at the doors for good, their backs to them, as long as anybody looked
             // (#1290, #1855).
             let p = &self.people[i];
+            if self.held.contains(&p.id) {
+                // (a plugin's: stands where it was put, until the plugin takes it away)
+                return Want::stand(None, Activity::Stand);
+            }
             if p.t_state < STEP_AWAY_S {
                 let h = p.heading.to_radians();
                 return Want {
@@ -373,7 +378,8 @@ impl PeopleSim {
             // there until gone - GONE_AFTER_S after getting off at the latest, as above)
             let goal = to.truncate();
             let here = self.people[i].position.truncate();
-            if self.people[i].t_state > GONE_AFTER_S {
+            let held = self.held.contains(&self.people[i].id);
+            if !held && self.people[i].t_state > GONE_AFTER_S {
                 remove.push(i);
                 return Want::stand(None, Activity::Stand);
             }

@@ -1964,7 +1964,7 @@ end)
 
 `omsi.people.spawn(at, [to])` → the person's id, or nil
 
-A person of the map's kinds appears at `{x, y, z, heading}` (on the walkway there) and, with `to` `{x, y, z}`, walks there and stands: a crowd at an event, a passenger at a stop, a pedestrian crossing. `nil` when the people are off or full.
+A person of the map's kinds appears at `{x, y, z, heading}` (on the walkway there) and, with `to` `{x, y, z}`, walks there and stands: a crowd at an event, a passenger at a stop, a pedestrian crossing. They stay until `people.remove` takes them away. `nil` when the people are off or full.
 
 Parameters: `at` table; `to` table, optional.
 

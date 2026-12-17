@@ -304,6 +304,10 @@ pub struct PeopleSim {
     /// The buses coming to or listed at a stop near the player, for somebody running up late
     /// (`runners_tick`): (stop, bus) → where its roll stands.
     pub runner_rolls: HashMap<(i64, BusId), RollEntry>,
+    /// People a plugin placed (a driver told out of the car, a suspect): they stay where
+    /// they are sent until the plugin removes them - not gone after a few seconds standing,
+    /// not taken for room, not taken for being far off.
+    pub held: hashbrown::HashSet<u32>,
     /// Timetable buses to keep at their stop for a few seconds more (for the traffic): the
     /// bus, the stop it must be serving for it (none: any), the seconds.
     pub holds: Vec<(u64, Option<i64>, f32)>,
