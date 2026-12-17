@@ -497,6 +497,51 @@ local KINDS = {
                  { id = "aanhouding", text = "Driver arrested for assault", pay = 70, points = 15, arrest = true } },
   },
   {
+    id = "inbraak", title = "Burglary in progress", prio = 1, weight = 2,
+    text = "Neighbour reports someone breaking into a house, %s.",
+    person = { find = { "burglary tools", "burglary tools", "stolen jewellery", "nothing" } },
+    outcomes = { { id = "niets", text = "False alarm, resident locked out", pay = 20, points = 6 },
+                 { id = "aanhouding", text = "Burglar arrested", pay = 90, points = 22, arrest = true } },
+  },
+  {
+    id = "vechtpartij", title = "Fight", prio = 1, weight = 2,
+    text = "Several people fighting outside a bar, %s. One stays behind when you arrive.",
+    person = { find = { "nothing", "nothing", "knife", "drugs" } },
+    outcomes = { { id = "waarschuwing", text = "Warned and sent home", pay = 25, points = 8 },
+                 { id = "bon", text = "Ticket for public disorder", pay = 35, points = 10, fine = 140 },
+                 { id = "aanhouding", text = "Arrested for assault", pay = 80, points = 18, arrest = true } },
+  },
+  {
+    id = "dronken", title = "Drunk person", prio = 2, weight = 2,
+    text = "A drunk man is bothering passers-by, %s.",
+    person = { find = { "nothing", "nothing", "drugs" } },
+    outcomes = { { id = "thuis", text = "Brought home safely", pay = 30, points = 10 },
+                 { id = "bon", text = "Ticket for public drunkenness", pay = 35, points = 10, fine = 100 },
+                 { id = "aanhouding", text = "Arrested and held to sober up", pay = 50, points = 12, arrest = true } },
+  },
+  {
+    id = "achtergelaten", title = "Abandoned vehicle", prio = 3, weight = 2,
+    text = "A car has been standing with its hazards on for hours, %s.",
+    stage = function(c) c.cars = { { offset = 0 } } end,
+    statements = 1, check_label = "Inspect the vehicle",
+    outcomes = { { id = "eigenaar", text = "Owner reached, will collect it", pay = 25, points = 8 },
+                 { id = "sleep", text = "Vehicle towed away", pay = 35, points = 10, tow = true } },
+  },
+  {
+    id = "doorrijden", title = "Hit and run", prio = 1, weight = 1,
+    text = "A cyclist was hit and the driver drove off, %s. Ambulance requested.",
+    person = { find = { "nothing" } }, witness = true,
+    stage = function(c) c.ambulance = true; c.blue = true end,
+    outcomes = { { id = "pv", text = "Report filed, description of the car circulated", pay = 70, points = 18 } },
+  },
+  {
+    id = "dier", title = "Animal on the road", prio = 2, weight = 1,
+    text = "A deer is standing on the road, %s. Close the lane until it is gone.",
+    stage = function(c) c.pylons = true end,
+    stay = 30,
+    outcomes = { { id = "klaar", text = "Animal chased off the road", pay = 25, points = 8 } },
+  },
+  {
     id = "alcohol", title = "DUI checkpoint", prio = 3, weight = 1,
     text = "Set up an alcohol check on %s. Breath-test 3 drivers.",
     goal = { tests = 3 },
@@ -506,8 +551,8 @@ local KINDS = {
 
 -- The calls each unit gets (Emergency Response: all of them).
 local UNIT_CALLS = {
-  ["Traffic Police"] = { ongeval = true, pech = true, wegwerk = true, controle = true, snelheid = true, letsel = true, gestolen = true, alcohol = true, ruzie = true },
-  ["Community Policing"] = { overlast = true, verdacht = true, winkel = true, controle = true, pech = true, vermist = true },
+  ["Traffic Police"] = { ongeval = true, pech = true, wegwerk = true, controle = true, snelheid = true, letsel = true, gestolen = true, alcohol = true, ruzie = true, achtergelaten = true, doorrijden = true, dier = true },
+  ["Community Policing"] = { overlast = true, verdacht = true, winkel = true, controle = true, pech = true, vermist = true, inbraak = true, dronken = true, vechtpartij = true, achtergelaten = true },
 }
 
 local function pick_kind(no_target)
@@ -1193,7 +1238,7 @@ local function panel()
       if c.arrived and c.kind.statements and #c.spawned > 0 then
         local n = 0
         for _ in pairs(c.statements) do n = n + 1 end
-        lines[#lines + 1] = small(string.format("Statements: %d / %d  -  walk to the vehicles involved",
+        lines[#lines + 1] = small(string.format((c.kind.check_label and "Checked: %d / %d  -  walk to the vehicle" or "Statements: %d / %d  -  walk to the vehicles involved"),
           n, math.min(c.kind.statements, #c.spawned)), "#FFFFFF")
       end
       add({ type = "box", color = LIGHT, children = lines })
@@ -1213,7 +1258,9 @@ local function panel()
               size = 13, color = p.find == "nothing" and "#FFFFFF" or RED }
           end
         else
-          if c.kind.missing then
+          if c.kind.witness then
+            rows[#rows + 1] = small(pd and pd < 4 and on_foot() and "A witness. Take their statement." or "A witness is waiting at the scene. Walk over to them.")
+          elseif c.kind.missing then
             rows[#rows + 1] = small(pd and pd < 4 and on_foot() and "That is him. Talk to him." or
               (pd and pd < 40 and "Someone fitting the description is close by." or "Search the area on foot (some 150 m round the marker)."))
           else
@@ -1224,11 +1271,11 @@ local function panel()
         add({ type = "box", color = BLUE, children = rows })
         if pd and pd < 4 and on_foot() then
           if not p.identified then add(btn("p_id", "Talk and ask for ID", "badge", nil, settings.key_check)) end
-          if p.identified and not p.searched and not c.kind.missing then add(btn("p_search", "Search", "back_hand")) end
+          if p.identified and not p.searched and not c.kind.missing and not c.kind.witness then add(btn("p_search", "Search", "back_hand")) end
         end
       end
       local here_car = c.arrived and call_car_near(c)
-      if here_car and not c.statements[here_car] then add(btn("statement", "Take statement", "edit", nil, settings.key_check)) end
+      if here_car and not c.statements[here_car] then add(btn("statement", c.kind.check_label or "Take statement", "edit", nil, settings.key_check)) end
 
       if call_ready(c) then
         for i, o in ipairs(c.kind.outcomes) do
