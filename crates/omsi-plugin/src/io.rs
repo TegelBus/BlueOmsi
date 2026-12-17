@@ -691,6 +691,14 @@ pub trait PluginIo {
     ) -> Option<i64> {
         None
     }
+    /// Person `id` (a plugin's, or a pedestrian) walks to `to` and stands there.
+    fn people_walk_to(&mut self, _id: i64, _to: [f64; 3]) -> bool {
+        false
+    }
+    /// Person `id` is gone (got into a car, taken away).
+    fn people_remove(&mut self, _id: i64) -> bool {
+        false
+    }
     /// An AI car on the street lane nearest `pos`, of a traffic type whose file names `model`
     /// (any without), at about `speed` km/h; its id (as `traffic.list` gives them).
     fn traffic_spawn(

@@ -475,6 +475,35 @@ pub(crate) static FNS: &[ApiFn] = &[
         }
     ),
     def!(
+        "people.walk_to",
+        "people",
+        [p("id", "integer"), p("to", "table")],
+        "boolean",
+        "Person `id` walks to `to` `{x, y, z}` and stands there: a driver told out of the car, a suspect led to the police car. Not for passengers on their way; `false` for those and unknown ids.",
+        NEW,
+        TrafficWrite,
+        false,
+        |c, a| {
+            let id = a.int(0)?;
+            let to = three(Some(a.get(1))).ok_or_else(|| err("people.walk_to", "to is {x, y, z}"))?;
+            Ok::<_, ApiError>(c.io().people_walk_to(id, to))
+        }
+    ),
+    def!(
+        "people.remove",
+        "people",
+        [p("id", "integer")],
+        "boolean",
+        "Person `id` is gone: got into a car, taken away. Not for passengers; `false` for those and unknown ids.",
+        NEW,
+        TrafficWrite,
+        false,
+        |c, a| {
+            let id = a.int(0)?;
+            Ok::<_, ApiError>(c.io().people_remove(id))
+        }
+    ),
+    def!(
         "traffic.spawn",
         "traffic",
         [p("at", "table"), o("options", "table")],

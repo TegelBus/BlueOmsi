@@ -35,6 +35,8 @@ pub struct Game {
     pub cars: Vec<AiCar>,
     pub paused: bool,
     pub view: String,
+    /// Where the camera (the walking player too) stands.
+    pub camera_pos: [f64; 3],
     /// What the plugins asked the game to do, in order.
     pub log: RefCell<Vec<String>>,
     pub sounds: RefCell<Vec<(PathBuf, Sound)>>,
@@ -77,6 +79,7 @@ impl Game {
             gear: 1.0,
             passengers: 3,
             view: "driver".into(),
+            camera_pos: [0.0, -10.0, 2.0],
             clock: Clock {
                 time: 43200.0,
                 year: 2026,
@@ -701,7 +704,7 @@ impl PluginIo for Game {
     fn camera(&self) -> Option<Camera> {
         Some(Camera {
             view: self.view.clone(),
-            pos: [0.0, -10.0, 2.0],
+            pos: self.camera_pos,
             yaw: 0.0,
             pitch: 0.0,
             fov: 60.0,

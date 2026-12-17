@@ -1922,6 +1922,16 @@ Parameters: `radius` number, optional.
 
 *Since 0.2.22.*
 
+### omsi.people.remove
+
+`omsi.people.remove(id)` → boolean
+
+Person `id` is gone: got into a car, taken away. Not for passengers; `false` for those and unknown ids.
+
+Parameters: `id` integer.
+
+*Since unreleased. Permission: `traffic_write`.*
+
 ### omsi.people.set_density
 
 `omsi.people.set_density(value)` → boolean
@@ -1981,6 +1991,16 @@ Parameters: `stop` integer.
 ```lua
 local waiting = omsi.people.waiting(stop_id)
 ```
+
+### omsi.people.walk_to
+
+`omsi.people.walk_to(id, to)` → boolean
+
+Person `id` walks to `to` `{x, y, z}` and stands there: a driver told out of the car, a suspect led to the police car. Not for passengers on their way; `false` for those and unknown ids.
+
+Parameters: `id` integer; `to` table.
+
+*Since unreleased. Permission: `traffic_write`.*
 
 ## Navigator
 

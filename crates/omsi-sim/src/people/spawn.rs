@@ -1156,3 +1156,32 @@ fn human_key(p: &str) -> String {
         None => p,
     }
 }
+
+impl PeopleSim {
+    /// Person `id` walks to `to` and stands there (a plugin's: a driver told out of the car,
+    /// a suspect led to the police car). Not for passengers or somebody moved by another.
+    pub fn walk_to(&mut self, id: u32, to: DVec3) -> bool {
+        let Some(p) = self.people.iter_mut().find(|p| p.id == id) else {
+            return false;
+        };
+        if !matches!(p.state, State::Strolling(_) | State::Standing | State::Leaving { .. }) || p.puppet.is_some() {
+            return false;
+        }
+        p.state = State::Leaving { to };
+        true
+    }
+
+    /// Person `id` is gone (a plugin's: got into a car, taken away). Not for passengers.
+    pub fn remove_person(&mut self, id: u32) -> bool {
+        let Some(i) = self.people.iter().position(|p| p.id == id) else {
+            return false;
+        };
+        if matches!(self.people[i].state, State::Pax(_)) || self.people[i].puppet.is_some() {
+            return false;
+        }
+        self.release(i);
+        let p = self.people.swap_remove(i);
+        self.retire(&p);
+        true
+    }
+}

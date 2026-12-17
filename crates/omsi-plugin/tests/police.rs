@@ -267,3 +267,32 @@ fn a_pursuit_starts_and_is_followed_without_errors() {
     ctrl(&mut p, &mut g, "KeyD");
     no_errors(&g);
 }
+
+#[test]
+fn a_driver_is_ordered_out_searched_and_arrested_without_errors() {
+    let (mut p, _d) = load("police-out");
+    let mut g = Game::new();
+    p.frame(&mut g);
+    let owner = p.ui.borrow().panels()[0].owner;
+    ctrl(&mut p, &mut g, "KeyD");
+    ctrl(&mut p, &mut g, "KeyS");
+    assert!(g.log.borrow().iter().any(|l| l == "pull_over 7"));
+    // on foot by the car (car 7 stands at 130, 50 in the fake game)
+    g.vehicle = false;
+    g.view = "foot".into();
+    g.camera_pos = [129.0, 47.0, 0.0];
+    for _ in 0..4 {
+        p.frame(&mut g);
+    }
+    ctrl(&mut p, &mut g, "KeyO");
+    for el in ["search_driver", "plate", "check", "arrest"] {
+        p.ui.borrow_mut().click(owner, "meldkamer", Some(el));
+        p.frame(&mut g);
+    }
+    for _ in 0..120 {
+        p.frame(&mut g);
+    }
+    no_errors(&g);
+    ctrl(&mut p, &mut g, "KeyD");
+    no_errors(&g);
+}

@@ -51,6 +51,7 @@ local settings = omsi.plugin.settings({
   { key = "key_check", type = "text", label = "Key: check / talk", default = "Ctrl+KeyK" },
   { key = "key_priority", type = "text", label = "Key: priority (lights and siren)", default = "Ctrl+KeyY" },
   { key = "key_backup", type = "text", label = "Key: backup", default = "Ctrl+KeyB" },
+  { key = "key_out", type = "text", label = "Key: order the driver out", default = "Ctrl+KeyO" },
 }, "Police")
 
 local HAS_STOP = omsi.traffic.pull_over ~= nil
@@ -155,6 +156,18 @@ local function me()
   end
   if cam and cam.x then return cam.x, cam.y, cam.z, cam.yaw or 0, true end
   return nil
+end
+
+-- where the player's own vehicle stands: where they last were in it
+local my_car = nil
+local function note_my_car()
+  if omsi.has_vehicle() then
+    local cam = omsi.camera and omsi.camera.get()
+    if not (cam and cam.view == "foot") then
+      local x, y, z, h = omsi.position()
+      if x then my_car = { x = x, y = y, z = z, h = h } end
+    end
+  end
 end
 
 local function on_foot()
@@ -836,7 +849,15 @@ end
 local function release_car(reason)
   local st = S.stop
   if not st then return end
-  if HAS_STOP then omsi.traffic.release(st.id) end
+  if st.out and reason ~= "arrested" then
+    -- back in the car first, then it drives off
+    local pid, id, door = st.out, st.id, st.out_door
+    st.out = nil
+    escort(pid, door.x, door.y, door.z, function()
+      if omsi.people.remove then omsi.people.remove(pid) end
+      if HAS_STOP then omsi.traffic.release(id) end
+    end)
+  elseif HAS_STOP then omsi.traffic.release(st.id) end
   career.stops = career.stops + 1
   earn(3, 0)
   note("Released: " .. st.plate .. (reason and (" - " .. reason) or ""))
@@ -848,6 +869,66 @@ local function release_car(reason)
 end
 
 -- Whether the player stands on foot beside the stopped car (at its window).
+-- People led somewhere: { pid, x, y, since, done }
+local escorts = {}
+local function escort(pid, x, y, z, done)
+  if not (omsi.people and omsi.people.walk_to) then
+    if done then done(pid) end
+    return
+  end
+  omsi.people.walk_to(pid, { x = x, y = y, z = z or omsi.map.ground(x, y) or 0 })
+  escorts[#escorts + 1] = { pid = pid, x = x, y = y, since = S.t, done = done }
+end
+local function escorts_tick()
+  for i = #escorts, 1, -1 do
+    local e = escorts[i]
+    local p = omsi.people.get and omsi.people.get(e.pid)
+    local there = not p or not p.x or dist(p.x, p.y, e.x, e.y) < 1.6
+    if there or S.t - e.since > 45 then
+      table.remove(escorts, i)
+      if e.done then e.done(e.pid) end
+    end
+  end
+end
+
+-- Into the back of the player's car: the person walks to it and is gone (taken to the station).
+local function into_my_car(pid, name)
+  local function gone()
+    if omsi.people and omsi.people.remove then omsi.people.remove(pid) end
+    toast((name or "The suspect") .. " is in the back of your car. Transport to the station.", "Arrest", LIGHT)
+  end
+  if my_car then
+    local rx, ry = props.offset(my_car.x, my_car.y, my_car.h or 0, -0.6, 1.6)
+    escort(pid, rx, ry, my_car.z, gone)
+  else
+    gone()
+  end
+end
+
+-- The driver of the stopped car steps out on the kerb side and stands behind the car.
+local function order_out()
+  local st = S.stop
+  if not st or st.out then return end
+  if not (omsi.people and omsi.people.spawn) then toast("This version cannot let drivers out.", "Traffic stop"); return end
+  local car = omsi.traffic.get(st.id)
+  if not car then return end
+  local d = dist_to_car(car)
+  if not on_foot() or not d or d > 8 then
+    toast("Get out and walk up to the vehicle first.", "Traffic stop"); return
+  end
+  local h = car.heading or 0
+  -- (the driver's door is on the left; they walk round to the kerb behind the car)
+  local dx, dy = props.offset(car.x, car.y, h, 0.6, -1.3)
+  local tx, ty = props.offset(car.x, car.y, h, -3.6, 1.6)
+  local z = omsi.map.ground(dx, dy) or car.z or 0
+  local pid = omsi.people.spawn({ x = dx, y = dy, z = z, heading = h - 90 }, { x = tx, y = ty, z = z })
+  if not pid then toast("The driver stays in the car (no people on this map right now).", "Traffic stop"); return end
+  st.out = pid
+  st.out_door = { x = dx, y = dy, z = z }
+  sound("piep.wav")
+  toast("\"Step out of the vehicle, please.\" " .. st.driver.name .. " gets out.", "Traffic stop", LIGHT)
+end
+
 local function at_window()
   local st = S.stop
   if not st then return false end
@@ -855,6 +936,11 @@ local function at_window()
   if not on_foot() then return false end
   local car = omsi.traffic.get(st.id)
   local d = dist_to_car(car)
+  if st.out then
+    -- (the driver stands outside: talk to them where they are)
+    local p = omsi.people.get and omsi.people.get(st.out)
+    if p and p.x then d = math.min(d or 99, math.max(0, (dist_to(p.x, p.y) or 99) - 1.0)) end
+  end
   st.foot_dist = d
   return d ~= nil and d < 2.5
 end
@@ -1203,7 +1289,16 @@ local function panel()
           or ("Walk to the door" .. (st.foot_dist and string.format(" (%.1f m to go)", st.foot_dist) or "") .. ".")))
       end
       add({ type = "box", color = LIGHT, children = rows })
+      if st.out then
+        rows[#rows + 1] = small(st.driver.name .. " is standing behind the vehicle.", "#FFFFFF")
+        if st.searched then
+          rows[#rows + 1] = { type = "text", text = "Search: " .. (st.find == "nothing" and "nothing found" or (st.find .. " found")),
+            size = 13, color = st.find == "nothing" and "#FFFFFF" or RED }
+        end
+      end
       if not st.plate_checked then add(btn("plate", "Run plate", "search", nil, settings.key_check)) end
+      if not st.out and on_foot() then add(btn("out", "Order driver out", "person", nil, settings.key_out)) end
+      if st.out and not st.searched then add(btn("search_driver", "Search the driver", "back_hand")) end
       if st.plate_checked and not st.checked and at_window() then add(btn("check", "Licence and breath test", "badge", nil, settings.key_check)) end
       if st.measured and st.measured.corrected > st.measured.limit then add(btn("fine_speed", "Speeding ticket", "speed")) end
       local k = st.checked or {}
@@ -1211,7 +1306,7 @@ local function panel()
       if (st.plate_checked and (not pk.apk or not pk.insured)) or (st.checked and k.licence ~= "valid") then
         add(btn("fine_papers", "Ticket for papers", "description"))
       end
-      if st.fled or pk.stolen or (st.checked and (k.wanted or k.alcohol > 0.5 or k.licence == "revoked")) then
+      if (st.searched and st.find ~= "nothing") or st.fled or pk.stolen or (st.checked and (k.wanted or k.alcohol > 0.5 or k.licence == "revoked")) then
         add(btn("arrest", "Arrest", "warning", RED))
       end
       add(btn("release", "Release", "directions_car", nil, settings.key_release))
@@ -1293,7 +1388,18 @@ omsi.on("ui_click", function(p, el)
   elseif el:sub(1, 3) == "out" and S.call then
     local o = S.call.kind.outcomes[tonumber(el:sub(4))]
     if o then
-      if S.call.person and o.arrest then S.call.person.gone = true end
+      local per = S.call.person
+      if per and o.arrest then
+        per.gone = true
+        into_my_car(per.id, per.who and per.who.name)
+      elseif per and per.id and omsi.people.walk_to then
+        -- the others go on their way
+        local x, y = me()
+        if x then
+          local a = math.random() * math.pi * 2
+          omsi.people.walk_to(per.id, { x = per.x + math.sin(a) * 40, y = per.y + math.cos(a) * 40, z = omsi.map.ground(per.x, per.y) or 0 })
+        end
+      end
       finish(o)
     end
   elseif el == "req_amb" and S.call and not S.call.amb_sent then
@@ -1317,6 +1423,11 @@ omsi.on("ui_click", function(p, el)
   elseif el == "p_search" and S.call and S.call.person then
     S.call.person.searched = true; sound("piep.wav")
   elseif el == "plate" then check_plate()
+  elseif el == "out" then order_out()
+  elseif el == "search_driver" and S.stop and S.stop.out then
+    local finds = { "nothing", "nothing", "nothing", "nothing", "drugs", "knife", "stolen phone" }
+    S.stop.searched, S.stop.find = true, finds[math.random(#finds)]
+    sound("piep.wav")
   elseif el == "check" then check_driver()
   elseif el == "fine_speed" and S.stop and S.stop.measured then
     local m = S.stop.measured
@@ -1330,10 +1441,22 @@ omsi.on("ui_click", function(p, el)
   elseif el == "arrest" and S.stop then
     career.arrests = career.arrests + 1
     earn(8, 50)
-    toast(S.stop.driver.name .. " has been arrested and is taken to the station.", "Arrest", RED)
-    local id = S.stop.id
+    local id, pid, name = S.stop.id, S.stop.out, S.stop.driver.name
+    if not pid and omsi.people and omsi.people.spawn then
+      -- out of the car first
+      local car = omsi.traffic.get(id)
+      if car then
+        local dx, dy = props.offset(car.x, car.y, car.heading or 0, 0.6, -1.3)
+        pid = omsi.people.spawn({ x = dx, y = dy, z = omsi.map.ground(dx, dy) or car.z or 0, heading = 0 })
+      end
+    end
+    toast(name .. " is under arrest and is led to your car.", "Arrest", RED)
+    S.stop.out = nil
     release_car("arrested")
-    omsi.traffic.remove(id)   -- the car is towed away
+    -- the car stays and is towed away a little later
+    if HAS_STOP then omsi.traffic.pull_over(id) end
+    omsi.after(40, function() omsi.traffic.remove(id) end)
+    if pid then into_my_car(pid, name) end
     if S.call and S.call.target_id == id then finish(S.call.kind.outcomes[1]) end
   elseif el == "release" then release_car()
   end
@@ -1385,6 +1508,8 @@ local function tick()
   chase_tick()
   services_tick()
   units_tick()
+  escorts_tick()
+  note_my_car()
   -- the navigator's route: to the suspect, to the call, or none
   if S.chase then
     local car = omsi.traffic.get(S.chase.id)
@@ -1422,6 +1547,7 @@ local function bind()
   on(settings.key_check, act)
   on(settings.key_priority, function() if S.duty then set_priority(not S.priority) end end)
   on(settings.key_backup, function() if S.duty then backup_toggle() end end)
+  on(settings.key_out, function() if S.duty then order_out() end end)
 end
 bind()
 omsi.on("setting", function(key) if key:sub(1, 4) == "key_" then bind() end end)

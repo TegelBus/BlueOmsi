@@ -624,6 +624,18 @@ impl PluginIo for Io<'_> {
     fn scene_raycast(&self, from: [f64; 3], dir: [f64; 3], max: f64) -> Option<[f64; 3]> {
         crate::plugin_io::insides::scene_raycast(self.app()?, from, dir, max)
     }
+    fn people_walk_to(&mut self, id: i64, to: [f64; 3]) -> bool {
+        let Ok(id) = u32::try_from(id) else { return false };
+        self.app_mut()
+            .and_then(|a| a.session.humans.as_mut())
+            .is_some_and(|h| h.sim.walk_to(id, glam::DVec3::from_array(to)))
+    }
+    fn people_remove(&mut self, id: i64) -> bool {
+        let Ok(id) = u32::try_from(id) else { return false };
+        self.app_mut()
+            .and_then(|a| a.session.humans.as_mut())
+            .is_some_and(|h| h.sim.remove_person(id))
+    }
     fn people_spawn(&mut self, pos: [f64; 3], heading: f64, to: Option<[f64; 3]>) -> Option<i64> {
         crate::plugin_io::insides::people_spawn(self.app_mut()?, pos, heading, to)
     }

@@ -3777,6 +3777,22 @@
       "permission": null
     },
     {
+      "name": "people.remove",
+      "group": "people",
+      "since": "unreleased",
+      "doc": "Person `id` is gone: got into a car, taken away. Not for passengers; `false` for those and unknown ids.",
+      "params": [
+        {
+          "name": "id",
+          "type": "integer",
+          "optional": false
+        }
+      ],
+      "returns": "boolean",
+      "multi": false,
+      "permission": "traffic_write"
+    },
+    {
       "name": "people.set_density",
       "group": "people",
       "since": "0.2.22",
@@ -3859,6 +3875,27 @@
       "returns": "integer",
       "multi": false,
       "permission": null
+    },
+    {
+      "name": "people.walk_to",
+      "group": "people",
+      "since": "unreleased",
+      "doc": "Person `id` walks to `to` `{x, y, z}` and stands there: a driver told out of the car, a suspect led to the police car. Not for passengers on their way; `false` for those and unknown ids.",
+      "params": [
+        {
+          "name": "id",
+          "type": "integer",
+          "optional": false
+        },
+        {
+          "name": "to",
+          "type": "table",
+          "optional": false
+        }
+      ],
+      "returns": "boolean",
+      "multi": false,
+      "permission": "traffic_write"
     },
     {
       "name": "plugin.broadcast",
