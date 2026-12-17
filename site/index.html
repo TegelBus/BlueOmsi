@@ -174,8 +174,8 @@ footer p { max-width: 640px; }
   <div class="head"><h2>Install</h2><small>SEC-05</small></div>
   <div class="steps">
     <div class="card step"><h3>Have OMSI 2</h3><p>BlueOmsi runs on the content of your own OMSI 2 installation: its maps, buses and cars.</p></div>
-    <div class="card step"><h3>Download</h3><p>Get the BlueOmsi zip from the <a href="https://github.com/TegelBus/BlueOmsi/releases/latest">latest release</a> and unzip it into a folder of its own.</p></div>
-    <div class="card step"><h3>Start</h3><p>Run <code>openomsi.exe</code>. The launcher finds OMSI 2 and opens on the Shift screen.</p></div>
+    <div class="card step"><h3>Install</h3><p>Run the BlueOmsi setup from the <a href="https://github.com/TegelBus/BlueOmsi/releases/latest">latest release</a>. No administrator rights needed; BlueOmsi lands in the Start menu and on your desktop.</p></div>
+    <div class="card step"><h3>Start</h3><p>Open <strong>BlueOmsi</strong>. The launcher finds OMSI 2 and opens on the Shift screen.</p></div>
     <div class="card step"><h3>Go on duty</h3><p>Pick area, unit and vehicle, press START SHIFT. Updates arrive through the launcher, signed.</p></div>
   </div>
   <div class="head" style="margin-top:50px"><h2>Keys</h2><small>SEC-06</small></div>
@@ -202,12 +202,14 @@ footer p { max-width: 640px; }
 </div></footer>
 
 <script>
-// The latest release: its version on the page, and the download straight to its zip.
+// The latest release: its version on the page, and the download straight to its installer (or zip).
 fetch('https://api.github.com/repos/TegelBus/BlueOmsi/releases/latest')
   .then((r) => (r.ok ? r.json() : null))
   .then((r) => {
     if (!r) return;
-    const zip = (r.assets || []).find((a) => /^BlueOmsi-.*windows-x64\.zip$/.test(a.name));
+    const assets = r.assets || [];
+    const zip = assets.find((a) => /^BlueOmsi-.*windows-x64-setup\.exe$/.test(a.name))
+      || assets.find((a) => /^BlueOmsi-.*windows-x64\.zip$/.test(a.name));
     if (zip) document.getElementById('dl').href = zip.browser_download_url;
     const mb = zip ? ` · ${Math.round(zip.size / 1048576)} MB` : '';
     document.getElementById('ver').textContent = `Version ${r.tag_name.replace(/^v/, '')} · Windows 10/11 x64${mb} · needs OMSI 2`;

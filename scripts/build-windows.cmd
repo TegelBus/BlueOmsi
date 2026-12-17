@@ -15,11 +15,13 @@ if errorlevel 1 (
   echo Install Rust from https://rustup.rs using the MSVC toolchain, then run this script again.
   exit /b 1
 )
-cargo build --locked --release --target %TARGET% -p omsi-app -p omsi-launcher-core
+cargo build --locked --release --target %TARGET% -p omsi-app -p omsi-launcher-core -p blueomsi-start
 if errorlevel 1 goto :failed
 if not exist "dist\windows" mkdir "dist\windows"
 copy /y "target\%TARGET%\release\openomsi.exe" "dist\windows\openomsi.exe" >nul || goto :failed
 copy /y "target\%TARGET%\release\openomsi-launcher.exe" "dist\windows\openomsi-launcher.exe" >nul || goto :failed
+rem BlueOmsi.exe: what players start (it opens openomsi.exe beside it)
+copy /y "target\%TARGET%\release\BlueOmsi.exe" "dist\windows\BlueOmsi.exe" >nul || goto :failed
 rustup target add i686-pc-windows-msvc || goto :failed
 set "CARGO_TARGET_I686_PC_WINDOWS_MSVC_RUSTFLAGS=-C target-feature=+crt-static"
 cargo build --locked --release --target i686-pc-windows-msvc -p omsi-plugin --bin omsi-plugin-host
@@ -37,7 +39,7 @@ rem for the "ANGLE (DirectX 11)" graphics API; startup::backend_order skips it w
 rem (Steam's library, x64 only: an ARM64 build has no Steam, see crates\omsi-app\build.rs)
 if /i "%TARGET%"=="x86_64-pc-windows-msvc" copy /y "assets\steam_redist\steam_api64.dll" "dist\windows\steam_api64.dll" >nul || goto :failed
 echo.
-echo Done. Run: "%CD%\dist\windows\openomsi.exe"
+echo Done. Run: "%CD%\dist\windows\BlueOmsi.exe"
 exit /b 0
 :failed
 echo.

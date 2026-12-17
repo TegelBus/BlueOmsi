@@ -118,10 +118,25 @@ jobs:
           Compress-Archive -Path dist/windows/* -DestinationPath "out/$name.zip"
           Copy-Item "out/$name.zip" "out/BlueOmsi-$env:OPENOMSI_VERSION-windows-x64.zip"
           Get-ChildItem out
+      # The installer (Inno Setup): BlueOmsi in the Start menu and on the desktop, per user,
+      # no administrator rights; the launcher updates that installation in place
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress | Out-Null
+          }
+          $num = ($env:OPENOMSI_VERSION -split '[-+]')[0]
+          & $iscc /Qp "/DDistDir=$PWD\dist\windows" "/DVersion=$num" "/DOutputDir=$PWD\out" "/DOutputName=BlueOmsi-$env:OPENOMSI_VERSION-windows-x64-setup" scripts\windows\blueomsi.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
+          Get-ChildItem out
       - uses: actions/upload-artifact@v4
         with:
           name: BlueOmsi-windows-x64
-          path: out/BlueOmsi-*.zip
+          path: |
+            out/BlueOmsi-*.zip
+            out/BlueOmsi-*-setup.exe
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
@@ -169,6 +184,6 @@ jobs:
       - name: Publish v${{ env.VERSION }}
         run: |
           ls -l out
-          notes="BlueOmsi $VERSION for Windows (x64), with the launcher and the police mod. Unzip the BlueOmsi zip and start openomsi.exe. BlueOmsi is an independent fork of openOMSI (AGPL-3.0); the source code is in this repository."
-          gh release create "v$VERSION" out/*.zip out/*-manifest.json* --title "BlueOmsi $VERSION" --notes "$notes" --target "$GITHUB_SHA" 2>/dev/null \
-            || gh release create "v$VERSION" out/*.zip --title "BlueOmsi $VERSION" --notes "$notes" --target "$GITHUB_SHA"
+          notes="BlueOmsi $VERSION for Windows (x64), with the launcher and the police mod. Download BlueOmsi-$VERSION-windows-x64-setup.exe and run it: BlueOmsi lands in the Start menu and on the desktop, no administrator rights needed (or unzip the BlueOmsi zip and start BlueOmsi.exe). BlueOmsi is an independent fork of openOMSI (AGPL-3.0); the source code is in this repository."
+          gh release create "v$VERSION" out/*-setup.exe out/*.zip out/*-manifest.json* --title "BlueOmsi $VERSION" --notes "$notes" --target "$GITHUB_SHA" 2>/dev/null \
+            || gh release create "v$VERSION" out/*-setup.exe out/*.zip --title "BlueOmsi $VERSION" --notes "$notes" --target "$GITHUB_SHA"

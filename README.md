@@ -47,6 +47,10 @@ DUI checks, speeding complaints, disturbances, suspicious people, shoplifting, s
 (ANPR), missing persons and road rage; the unit chosen in the launcher (Emergency Response,
 Traffic Police, Community Policing) decides which come.
 
+**Install:** download `BlueOmsi-<version>-windows-x64-setup.exe` from the
+[latest release](https://github.com/TegelBus/BlueOmsi/releases/latest) and run it (no
+administrator rights needed). Then open **BlueOmsi** from the Start menu or the desktop.
+
 The launcher opens on the **Shift** screen: choose the area, the unit, the vehicle and the
 shift, and press START SHIFT.
 
