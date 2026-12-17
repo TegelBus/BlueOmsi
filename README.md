@@ -1,4 +1,4 @@
-# BlueOmsi
+# BlueOmsi THE Omsi 2 Policing mod
 
 **BlueOmsi** is an independent fork of [openOMSI](https://github.com/openOMSI-org/openOMSI)
 that adds police and emergency-service gameplay: a control room with calls at real streets,
