@@ -55,7 +55,7 @@ fn the_police_mod_goes_on_duty_takes_a_call_and_stops_a_car() {
     }
     no_errors(&g);
     let owner = p.ui.borrow().panels()[0].owner;
-    assert_eq!(p.ui.borrow().panels()[0].id, "meldkamer");
+    assert_eq!(p.ui.borrow().panels()[0].id, "dispatch");
 
     // on duty
     ctrl(&mut p, &mut g, "KeyD");
@@ -72,7 +72,7 @@ fn the_police_mod_goes_on_duty_takes_a_call_and_stops_a_car() {
     }
     no_errors(&g);
     assert!(offered, "no call offered: {:?}", g.messages);
-    p.ui.borrow_mut().click(owner, "meldkamer", Some("accept"));
+    p.ui.borrow_mut().click(owner, "dispatch", Some("accept"));
     p.frame(&mut g);
     p.frame(&mut g);
     assert!(toasted(&p, "responding to"), "not taken");
@@ -86,14 +86,14 @@ fn the_police_mod_goes_on_duty_takes_a_call_and_stops_a_car() {
         "{:?}",
         g.log.borrow()
     );
-    p.ui.borrow_mut().click(owner, "meldkamer", Some("plate"));
+    p.ui.borrow_mut().click(owner, "dispatch", Some("plate"));
     p.frame(&mut g);
-    p.ui.borrow_mut().click(owner, "meldkamer", Some("release"));
+    p.ui.borrow_mut().click(owner, "dispatch", Some("release"));
     p.frame(&mut g);
     assert!(g.log.borrow().iter().any(|l| l == "release 7"));
 
     // the call given back, off duty
-    p.ui.borrow_mut().click(owner, "meldkamer", Some("drop"));
+    p.ui.borrow_mut().click(owner, "dispatch", Some("drop"));
     p.frame(&mut g);
     ctrl(&mut p, &mut g, "KeyD");
     assert!(toasted(&p, "off duty"));
@@ -103,17 +103,17 @@ fn the_police_mod_goes_on_duty_takes_a_call_and_stops_a_car() {
     no_errors(&g);
     // the shift report, and closing it
     let ids: Vec<String> = p.ui.borrow().panels().iter().map(|e| e.id.clone()).collect();
-    assert!(ids.iter().any(|i| i == "rapport"), "no shift report: {ids:?}");
-    p.ui.borrow_mut().click(owner, "rapport", Some("report_close"));
+    assert!(ids.iter().any(|i| i == "report"), "no shift report: {ids:?}");
+    p.ui.borrow_mut().click(owner, "report", Some("report_close"));
     p.frame(&mut g);
     let ids: Vec<String> = p.ui.borrow().panels().iter().map(|e| e.id.clone()).collect();
-    assert!(!ids.iter().any(|i| i == "rapport"), "report still open");
+    assert!(!ids.iter().any(|i| i == "report"), "report still open");
     p.finalize();
 }
 
 #[test]
 fn the_police_mods_props_draw_without_errors() {
-    let d = dir("politie-props");
+    let d = dir("police-props");
     let from = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/police"));
     std::fs::create_dir_all(d.join("propstest")).unwrap();
     std::fs::copy(from.join("props.lua"), d.join("propstest/props.lua")).unwrap();
@@ -158,9 +158,9 @@ fn the_police_mod_on_foot_with_priority_and_backup() {
     let owner = p.ui.borrow().panels()[0].owner;
     ctrl(&mut p, &mut g, "KeyD");
     // priority and backup from the panel (the fake game has neither: a message, no error)
-    p.ui.borrow_mut().click(owner, "meldkamer", Some("prio"));
+    p.ui.borrow_mut().click(owner, "dispatch", Some("prio"));
     p.frame(&mut g);
-    p.ui.borrow_mut().click(owner, "meldkamer", Some("backup"));
+    p.ui.borrow_mut().click(owner, "dispatch", Some("backup"));
     p.frame(&mut g);
     assert!(toasted(&p, "No unit"), "backup without a car");
     // out of the vehicle: on foot, the panel and the keys still work
@@ -228,7 +228,7 @@ fn a_near_call_is_staged_and_marked_without_errors() {
         }
         no_errors(&g);
         let owner = p.ui.borrow().panels()[0].owner;
-        p.ui.borrow_mut().click(owner, "meldkamer", Some("drop"));
+        p.ui.borrow_mut().click(owner, "dispatch", Some("drop"));
         p.frame(&mut g);
     }
     no_errors(&g);
@@ -286,7 +286,7 @@ fn a_driver_is_ordered_out_searched_and_arrested_without_errors() {
     }
     ctrl(&mut p, &mut g, "KeyO");
     for el in ["search_driver", "plate", "check", "arrest"] {
-        p.ui.borrow_mut().click(owner, "meldkamer", Some(el));
+        p.ui.borrow_mut().click(owner, "dispatch", Some(el));
         p.frame(&mut g);
     }
     for _ in 0..120 {
@@ -308,12 +308,12 @@ fn a_call_is_forced_by_key_and_from_the_list() {
     ctrl(&mut p, &mut g, "KeyN");
     assert!(toasted(&p, "Call "), "no call forced: {:?}", g.messages);
     // a chosen kind from the panel's list, replacing the offer
-    p.ui.borrow_mut().click(owner, "meldkamer", Some("pick"));
+    p.ui.borrow_mut().click(owner, "dispatch", Some("pick"));
     p.frame(&mut g);
-    p.ui.borrow_mut().click(owner, "meldkamer", Some("force_inbraak"));
+    p.ui.borrow_mut().click(owner, "dispatch", Some("force_burglary"));
     p.frame(&mut g);
     assert!(toasted(&p, "Burglary"), "no burglary call");
-    p.ui.borrow_mut().click(owner, "meldkamer", Some("accept"));
+    p.ui.borrow_mut().click(owner, "dispatch", Some("accept"));
     p.frame(&mut g);
     // not while a call is being worked on
     ctrl(&mut p, &mut g, "KeyN");
@@ -321,5 +321,49 @@ fn a_call_is_forced_by_key_and_from_the_list() {
     for _ in 0..20 {
         p.frame(&mut g);
     }
+    no_errors(&g);
+}
+
+#[test]
+fn a_driver_is_questioned_ticketed_and_taken_into_custody_without_errors() {
+    let (mut p, _d) = load("police-talk");
+    let mut g = Game::new();
+    p.frame(&mut g);
+    let owner = p.ui.borrow().panels()[0].owner;
+    ctrl(&mut p, &mut g, "KeyD");
+    ctrl(&mut p, &mut g, "KeyL");
+    ctrl(&mut p, &mut g, "KeyS");
+    g.vehicle = false;
+    g.view = "foot".into();
+    g.camera_pos = [129.0, 47.0, 0.0];
+    for _ in 0..4 {
+        p.frame(&mut g);
+    }
+    let click = |p: &mut Plugins, g: &mut Game, el: &str| {
+        p.ui.borrow_mut().click(owner, "dispatch", Some(el));
+        p.frame(g);
+    };
+    click(&mut p, &mut g, "plate");
+    click(&mut p, &mut g, "ask");
+    for q in ["why", "where", "drink", "car", "anything", "search"] {
+        click(&mut p, &mut g, &format!("ask_{q}"));
+    }
+    click(&mut p, &mut g, "check");
+    click(&mut p, &mut g, "book");
+    for t in ["speed", "phone", "belt", "inspection"] {
+        click(&mut p, &mut g, &format!("tk_{t}"));
+    }
+    assert!(toasted(&p, "Ticket"), "no ticket written: {:?}", g.messages);
+    ctrl(&mut p, &mut g, "KeyO");
+    click(&mut p, &mut g, "search_driver");
+    click(&mut p, &mut g, "arrest");
+    let mut cuffed = false;
+    for _ in 0..120 {
+        p.frame(&mut g);
+        cuffed |= toasted(&p, "handcuffed");
+    }
+    no_errors(&g);
+    assert!(cuffed, "not taken into custody: {:?}", g.messages);
+    ctrl(&mut p, &mut g, "KeyD");
     no_errors(&g);
 }

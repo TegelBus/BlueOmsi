@@ -127,13 +127,7 @@ pub const LANGUAGES: &[(&str, &str, &str, &[&str], &str)] = &[
         &["it", "italian", "italiano"],
         "ita_Latn",
     ),
-    (
-        "NLD",
-        "Nederlands",
-        "nl",
-        &["nl", "dutch", "nederlands"],
-        "nld_Latn",
-    ),
+    // (BlueOmsi: no Dutch interface; English or German)
     (
         "SWE",
         "Svenska",

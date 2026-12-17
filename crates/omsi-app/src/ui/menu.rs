@@ -1343,10 +1343,11 @@ mod tests {
     #[test]
     fn the_own_look_keeps_its_colours() {
         with_palette(Palette::OPENOMSI, || {
-            assert_eq!(self::white(), [236, 236, 236, 0]);
-            assert_eq!(self::selected(), [44, 44, 44, 255]);
-            assert_eq!(self::rail(), [18, 18, 18, 255]);
-            assert_eq!(self::amber(), [255, 200, 110, 0]);
+            // (BlueOmsi's blue on black)
+            assert_eq!(self::white(), [238, 243, 255, 0]);
+            assert_eq!(self::selected(), [28, 48, 92, 255]);
+            assert_eq!(self::rail(), [6, 10, 20, 255]);
+            assert_eq!(self::amber(), [120, 169, 255, 0]);
         });
     }
 

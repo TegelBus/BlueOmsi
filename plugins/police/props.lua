@@ -1,4 +1,4 @@
--- plugins/politie/props.lua: what the mod draws in the world itself, from triangles and
+-- plugins/police/props.lua: what the mod draws in the world itself, from triangles and
 -- lights: warning triangles, pylons, a marker over a call, flashing blue lights.
 
 local M = {}
@@ -103,7 +103,7 @@ end
 
 function M.flash(t)
   for id, f in pairs(flashers) do
-    -- the double flash of a Dutch light bar
+    -- the double flash of a German light bar
     local p = (t * 1.6) % 1.0
     local on = (p < 0.08) or (p > 0.16 and p < 0.24)
     omsi.light.set(id, { x = f.x, y = f.y, z = f.z, radius = 14, color = { 0.15, 0.3, 1.0 },

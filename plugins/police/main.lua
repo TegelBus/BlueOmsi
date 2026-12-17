@@ -1,4 +1,4 @@
--- plugins/politie/main.lua: BlueOmsi's police mod, in the spirit of LSPDFR.
+-- plugins/police/main.lua: BlueOmsi's police mod, in the spirit of LSPDFR.
 --
 -- Go on duty, take calls from the control room at real streets near you, drive there with
 -- priority, step out and handle them on foot: statements at an accident, a person to
@@ -17,9 +17,10 @@
 
 local props = require("props")
 local names = require("names")
+local talk = require("talk")
 
 local ui, fmt = omsi.ui, omsi.fmt
-local PANEL, HUD = "meldkamer", "wijzer"
+local PANEL, HUD = "dispatch", "marker"
 local BLUE = "#2F7BFF"
 local LIGHT = "#4D90FF"
 local RED = "#E04848"
@@ -260,7 +261,7 @@ local function set_priority(on)
   end
   S.priority = on
   omsi.traffic.set_priority(on)
-  sound("piep.wav")
+  sound("beep.wav")
 end
 
 local function vehicle_priority()
@@ -294,7 +295,7 @@ local function backup_toggle()
   end
   pcall(omsi.set_other_var, id, "TrafficPriority", 1)
   S.backup = { id = id, arrived = false, called = S.t }
-  sound("piep.wav")
+  sound("beep.wav")
   toast("Unit " .. string.format("17-%02d", math.random(2, 39)) .. " is on its way to back you up.", "Backup", LIGHT)
   note("Backup requested")
 end
@@ -317,7 +318,7 @@ local function backup_tick()
     if HAS_STOP then omsi.traffic.pull_over(b.id) end
     props.blue("backup_l", car.x, car.y, 1.9)
     toast("Backup is on scene.", "Backup", LIGHT)
-    sound("piep.wav")
+    sound("beep.wav")
   end
   if b.arrived then
     -- the light follows the car while it pulls up
@@ -380,7 +381,7 @@ local function services_tick()
         if HAS_STOP then omsi.traffic.pull_over(sv.id) end
         props.blue("svc" .. sv.id, car.x, car.y, 2.0)
         toast(SERVICE_NAMES[sv.kind] .. " is on scene.", SERVICE_NAMES[sv.kind], LIGHT)
-        sound("piep.wav")
+        sound("beep.wav")
         if sv.on_arrive then sv.on_arrive(sv.id) end
       elseif sv.arrived then
         props.blue("svc" .. sv.id, car.x, car.y, 2.0)
@@ -413,147 +414,147 @@ end
 
 local KINDS = {
   {
-    id = "ongeval", title = "Traffic collision", prio = 1, weight = 3,
+    id = "collision", title = "Traffic collision", prio = 1, weight = 3,
     text = "Collision between two vehicles, %s. Possible injuries.",
     stage = function(c) c.cars = { { offset = 0 }, { offset = 7 } }; c.triangles = true; c.blue = true end,
     statements = 2,
-    outcomes = { { id = "pv", text = "Official report filed", pay = 60, points = 15 },
-                 { id = "afspraak", text = "Accident form, settled between parties", pay = 35, points = 12 },
-                 { id = "sleep", text = "Tow truck called", pay = 45, points = 12, tow = true } },
+    outcomes = { { id = "report_filed", text = "Official report filed", pay = 60, points = 15 },
+                 { id = "appointment", text = "Accident form, settled between parties", pay = 35, points = 12 },
+                 { id = "towed", text = "Tow truck called", pay = 45, points = 12, tow = true } },
   },
   {
-    id = "pech", title = "Broken-down vehicle", prio = 2, weight = 3,
+    id = "breakdown", title = "Broken-down vehicle", prio = 2, weight = 3,
     text = "Vehicle stopped in the carriageway, %s.",
     stage = function(c) c.cars = { { offset = 0 } }; c.triangles = true end,
-    outcomes = { { id = "veilig", text = "Secured, waiting for roadside assistance", pay = 25, points = 8 },
-                 { id = "sleep", text = "Tow truck called", pay = 35, points = 10, tow = true } },
+    outcomes = { { id = "secured", text = "Secured, waiting for roadside assistance", pay = 25, points = 8 },
+                 { id = "towed", text = "Tow truck called", pay = 35, points = 10, tow = true } },
   },
   {
-    id = "wegwerk", title = "Roadworks closure", prio = 3, weight = 1,
+    id = "roadworks", title = "Roadworks closure", prio = 3, weight = 1,
     text = "Support requested at roadworks, %s.",
     stage = function(c) c.cars = { { offset = 0 } }; c.pylons = true end,
     stay = 45,
-    outcomes = { { id = "klaar", text = "Closure checked", pay = 30, points = 8 } },
+    outcomes = { { id = "done", text = "Closure checked", pay = 30, points = 8 } },
   },
   {
-    id = "controle", title = "Traffic check", prio = 3, weight = 2,
+    id = "traffic_check", title = "Traffic check", prio = 3, weight = 2,
     text = "Hold a traffic check on %s. Stop 2 vehicles.",
     goal = { stops = 2 },
-    outcomes = { { id = "klaar", text = "Check completed", pay = 40, points = 12 } },
+    outcomes = { { id = "done", text = "Check completed", pay = 40, points = 12 } },
   },
   {
-    id = "snelheid", title = "Speeding complaints", prio = 3, weight = 2,
+    id = "speeding", title = "Speeding complaints", prio = 3, weight = 2,
     text = "Residents complain about speeding on %s. Measure 3 vehicles.",
     goal = { lasers = 3 },
-    outcomes = { { id = "klaar", text = "Speed check completed", pay = 40, points = 12 } },
+    outcomes = { { id = "done", text = "Speed check completed", pay = 40, points = 12 } },
   },
   {
-    id = "overlast", title = "Disturbance", prio = 2, weight = 2,
+    id = "disturbance", title = "Disturbance", prio = 2, weight = 2,
     text = "Report of noise and an argument, %s.",
     person = { find = { "nothing", "nothing", "nothing", "drugs", "knife" } },
-    outcomes = { { id = "waarschuwing", text = "Verbal warning given", pay = 25, points = 8 },
-                 { id = "bon", text = "Ticket issued", pay = 35, points = 10, fine = 100 },
-                 { id = "aanhouding", text = "Person arrested", pay = 70, points = 15, arrest = true } },
+    outcomes = { { id = "warning", text = "Verbal warning given", pay = 25, points = 8 },
+                 { id = "ticket", text = "Ticket issued", pay = 35, points = 10, fine = 100 },
+                 { id = "arrest_made", text = "Person arrested", pay = 70, points = 15, arrest = true } },
   },
   {
-    id = "verdacht", title = "Suspicious situation", prio = 2, weight = 2,
+    id = "suspicious", title = "Suspicious situation", prio = 2, weight = 2,
     text = "Person looking into parked cars, %s.",
     person = { find = { "nothing", "nothing", "burglary tools", "drugs", "stolen phone" } },
     outcomes = { { id = "nothing", text = "Nothing found, sent away", pay = 20, points = 6 },
-                 { id = "aanhouding", text = "Person arrested", pay = 80, points = 18, arrest = true } },
+                 { id = "arrest_made", text = "Person arrested", pay = 80, points = 18, arrest = true } },
   },
   {
-    id = "winkel", title = "Shoplifting", prio = 2, weight = 2,
+    id = "shoplifting", title = "Shoplifting", prio = 2, weight = 2,
     text = "Store detective holding a shoplifter, %s.",
     person = { find = { "stolen goods", "stolen goods", "stolen goods", "nothing" } },
-    outcomes = { { id = "boete", text = "Fine and store ban", pay = 40, points = 10, fine = 150 },
-                 { id = "aanhouding", text = "Person arrested", pay = 70, points = 15, arrest = true } },
+    outcomes = { { id = "fined", text = "Fine and store ban", pay = 40, points = 10, fine = 150 },
+                 { id = "arrest_made", text = "Person arrested", pay = 70, points = 15, arrest = true } },
   },
   {
-    id = "letsel", title = "Injury collision", prio = 1, weight = 1,
+    id = "injury", title = "Injury collision", prio = 1, weight = 1,
     text = "Collision with injuries, %s. Ambulance requested.",
     stage = function(c) c.cars = { { offset = 0 }, { offset = 6 } }; c.triangles = true; c.blue = true; c.ambulance = true end,
     statements = 2,
-    outcomes = { { id = "pv", text = "Official report filed, injured taken to hospital", pay = 80, points = 20, tow = true } },
+    outcomes = { { id = "report_filed", text = "Official report filed, injured taken to hospital", pay = 80, points = 20, tow = true } },
   },
   {
-    id = "gestolen", title = "Stolen vehicle (ANPR hit)", prio = 1, weight = 2,
+    id = "stolen_vehicle", title = "Stolen vehicle (ANPR hit)", prio = 1, weight = 2,
     text = "Number plate camera hit on a stolen vehicle near %s. Find it and stop it.",
     target = true,
-    outcomes = { { id = "aanhouding", text = "Driver arrested, vehicle seized", pay = 90, points = 22, arrest = true } },
+    outcomes = { { id = "arrest_made", text = "Driver arrested, vehicle seized", pay = 90, points = 22, arrest = true } },
   },
   {
-    id = "vermist", title = "Missing person", prio = 2, weight = 1,
+    id = "missing_person", title = "Missing person", prio = 2, weight = 1,
     text = "An elderly man with dementia has wandered off, last seen %s. Search the area on foot.",
     person = { find = { "nothing" } }, missing = true,
-    outcomes = { { id = "gevonden", text = "Missing person found and brought home", pay = 60, points = 18 } },
+    outcomes = { { id = "found", text = "Missing person found and brought home", pay = 60, points = 18 } },
   },
   {
-    id = "ruzie", title = "Road rage", prio = 2, weight = 1,
+    id = "road_rage", title = "Road rage", prio = 2, weight = 1,
     text = "Two drivers fighting after a near miss, %s.",
     stage = function(c) c.cars = { { offset = 0 }, { offset = 6 } } end,
     statements = 2,
-    outcomes = { { id = "waarschuwing", text = "Both drivers warned", pay = 25, points = 8 },
-                 { id = "bon", text = "Ticket for dangerous driving", pay = 35, points = 10, fine = 260 },
-                 { id = "aanhouding", text = "Driver arrested for assault", pay = 70, points = 15, arrest = true } },
+    outcomes = { { id = "warning", text = "Both drivers warned", pay = 25, points = 8 },
+                 { id = "ticket", text = "Ticket for dangerous driving", pay = 35, points = 10, fine = 260 },
+                 { id = "arrest_made", text = "Driver arrested for assault", pay = 70, points = 15, arrest = true } },
   },
   {
-    id = "inbraak", title = "Burglary in progress", prio = 1, weight = 2,
+    id = "burglary", title = "Burglary in progress", prio = 1, weight = 2,
     text = "Neighbour reports someone breaking into a house, %s.",
     person = { find = { "burglary tools", "burglary tools", "stolen jewellery", "nothing" } },
-    outcomes = { { id = "niets", text = "False alarm, resident locked out", pay = 20, points = 6 },
-                 { id = "aanhouding", text = "Burglar arrested", pay = 90, points = 22, arrest = true } },
+    outcomes = { { id = "nothing_found", text = "False alarm, resident locked out", pay = 20, points = 6 },
+                 { id = "arrest_made", text = "Burglar arrested", pay = 90, points = 22, arrest = true } },
   },
   {
-    id = "vechtpartij", title = "Fight", prio = 1, weight = 2,
+    id = "fight", title = "Fight", prio = 1, weight = 2,
     text = "Several people fighting outside a bar, %s. One stays behind when you arrive.",
     person = { find = { "nothing", "nothing", "knife", "drugs" } },
-    outcomes = { { id = "waarschuwing", text = "Warned and sent home", pay = 25, points = 8 },
-                 { id = "bon", text = "Ticket for public disorder", pay = 35, points = 10, fine = 140 },
-                 { id = "aanhouding", text = "Arrested for assault", pay = 80, points = 18, arrest = true } },
+    outcomes = { { id = "warning", text = "Warned and sent home", pay = 25, points = 8 },
+                 { id = "ticket", text = "Ticket for public disorder", pay = 35, points = 10, fine = 140 },
+                 { id = "arrest_made", text = "Arrested for assault", pay = 80, points = 18, arrest = true } },
   },
   {
-    id = "dronken", title = "Drunk person", prio = 2, weight = 2,
+    id = "drunk", title = "Drunk person", prio = 2, weight = 2,
     text = "A drunk man is bothering passers-by, %s.",
     person = { find = { "nothing", "nothing", "drugs" } },
-    outcomes = { { id = "thuis", text = "Brought home safely", pay = 30, points = 10 },
-                 { id = "bon", text = "Ticket for public drunkenness", pay = 35, points = 10, fine = 100 },
-                 { id = "aanhouding", text = "Arrested and held to sober up", pay = 50, points = 12, arrest = true } },
+    outcomes = { { id = "home", text = "Brought home safely", pay = 30, points = 10 },
+                 { id = "ticket", text = "Ticket for public drunkenness", pay = 35, points = 10, fine = 100 },
+                 { id = "arrest_made", text = "Arrested and held to sober up", pay = 50, points = 12, arrest = true } },
   },
   {
-    id = "achtergelaten", title = "Abandoned vehicle", prio = 3, weight = 2,
+    id = "abandoned", title = "Abandoned vehicle", prio = 3, weight = 2,
     text = "A car has been standing with its hazards on for hours, %s.",
     stage = function(c) c.cars = { { offset = 0 } } end,
     statements = 1, check_label = "Inspect the vehicle",
-    outcomes = { { id = "eigenaar", text = "Owner reached, will collect it", pay = 25, points = 8 },
-                 { id = "sleep", text = "Vehicle towed away", pay = 35, points = 10, tow = true } },
+    outcomes = { { id = "owner_found", text = "Owner reached, will collect it", pay = 25, points = 8 },
+                 { id = "towed", text = "Vehicle towed away", pay = 35, points = 10, tow = true } },
   },
   {
-    id = "doorrijden", title = "Hit and run", prio = 1, weight = 1,
+    id = "hit_and_run", title = "Hit and run", prio = 1, weight = 1,
     text = "A cyclist was hit and the driver drove off, %s. Ambulance requested.",
     person = { find = { "nothing" } }, witness = true,
     stage = function(c) c.ambulance = true; c.blue = true end,
-    outcomes = { { id = "pv", text = "Report filed, description of the car circulated", pay = 70, points = 18 } },
+    outcomes = { { id = "report_filed", text = "Report filed, description of the car circulated", pay = 70, points = 18 } },
   },
   {
-    id = "dier", title = "Animal on the road", prio = 2, weight = 1,
+    id = "animal", title = "Animal on the road", prio = 2, weight = 1,
     text = "A deer is standing on the road, %s. Close the lane until it is gone.",
     stage = function(c) c.pylons = true end,
     stay = 30,
-    outcomes = { { id = "klaar", text = "Animal chased off the road", pay = 25, points = 8 } },
+    outcomes = { { id = "done", text = "Animal chased off the road", pay = 25, points = 8 } },
   },
   {
     id = "alcohol", title = "DUI checkpoint", prio = 3, weight = 1,
     text = "Set up an alcohol check on %s. Breath-test 3 drivers.",
     goal = { tests = 3 },
-    outcomes = { { id = "klaar", text = "Alcohol check completed", pay = 45, points = 14 } },
+    outcomes = { { id = "done", text = "Alcohol check completed", pay = 45, points = 14 } },
   },
 }
 
 -- The calls each unit gets (Emergency Response: all of them).
 local UNIT_CALLS = {
-  ["Traffic Police"] = { ongeval = true, pech = true, wegwerk = true, controle = true, snelheid = true, letsel = true, gestolen = true, alcohol = true, ruzie = true, achtergelaten = true, doorrijden = true, dier = true },
-  ["Community Policing"] = { overlast = true, verdacht = true, winkel = true, controle = true, pech = true, vermist = true, inbraak = true, dronken = true, vechtpartij = true, achtergelaten = true },
+  ["Traffic Police"] = { collision = true, breakdown = true, roadworks = true, traffic_check = true, speeding = true, injury = true, stolen_vehicle = true, alcohol = true, road_rage = true, abandoned = true, hit_and_run = true, animal = true },
+  ["Community Policing"] = { disturbance = true, suspicious = true, shoplifting = true, traffic_check = true, breakdown = true, missing_person = true, burglary = true, drunk = true, fight = true, abandoned = true },
 }
 
 local function pick_kind(no_target)
@@ -649,7 +650,7 @@ local function clear_call(c)
   if not c then return end
   for _, id in ipairs(c.spawned) do
     if HAS_STOP then omsi.traffic.release(id) end
-    if c.kind.id == "ongeval" or c.kind.id == "pech" then omsi.traffic.remove(id) end
+    if c.kind.id == "collision" or c.kind.id == "breakdown" then omsi.traffic.remove(id) end
   end
   props.clear("call" .. c.no)
   -- the people of the call (they stay until taken away: not those led off or walking away)
@@ -668,7 +669,7 @@ local function accept()
   note("Accepted: " .. S.call.kind.title)
   toast("Copy, " .. settings.callsign .. " responding to " .. S.call.street .. "."
     .. (S.call.kind.prio == 1 and ("\nWith priority: " .. keyname(settings.key_priority) .. ".") or ""), "Call " .. S.call.no)
-  sound("piep.wav")
+  sound("beep.wav")
 end
 
 local function decline()
@@ -687,7 +688,7 @@ local function finish(outcome)
   earn(outcome.points or 10, outcome.pay or 0)
   note(string.format("Closed %d: %s", c.no, outcome.text))
   toast(outcome.text .. ". " .. settings.callsign .. " is available again.", "Call " .. c.no .. " closed", GREEN)
-  sound("piep.wav")
+  sound("beep.wav")
   if outcome.tow and #c.spawned > 0 then
     -- a tow truck drives in; half a minute after it is there, the cars are gone
     local ids = c.spawned
@@ -849,14 +850,14 @@ local function stop_car()
   if c and c.target_id == car.id then
     c.caught, c.arrived = true, true
     S.stop.plate = c.target_plate
-    S.stop.plate_checked = { apk = true, insured = false, stolen = true, owner = names.person().name }
+    S.stop.plate_checked = { inspection = true, insured = false, stolen = true, owner = names.person().name }
     props.clear("call" .. c.no .. "_m")
     toast("You stopped the stolen vehicle " .. c.target_plate .. ". Arrest the driver.", "Call " .. c.no, RED)
   end
   S.status = "Busy"
   note("Traffic stop " .. S.stop.plate)
   toast("Follow me! " .. S.stop.plate .. " (" .. S.stop.model .. ") is pulling over.", "Traffic stop", LIGHT)
-  sound("piep.wav")
+  sound("beep.wav")
 end
 
 -- The pursuit: the fleeing car is told every second where the player is. It gives up when
@@ -889,14 +890,14 @@ local function chase_tick()
     local c = S.call
     if c and c.target_id == ch.id then
       c.caught, c.arrived = true, true
-      S.stop.plate_checked = { apk = true, insured = false, stolen = true, owner = names.person().name }
+      S.stop.plate_checked = { inspection = true, insured = false, stolen = true, owner = names.person().name }
       props.clear("call" .. c.no .. "_m")
     end
     if S.priority then set_priority(false) end
     S.status = "Busy"
     earn(5, 0)
     toast("The driver of " .. ch.plate .. " gives up. Arrest them.", "Pursuit", GREEN)
-    sound("piep.wav")
+    sound("beep.wav")
     note("Pursuit ended: " .. ch.plate)
   elseif ch.far >= 25 then
     omsi.traffic.clear_goal(ch.id)
@@ -923,7 +924,7 @@ local function release_car(reason)
   career.stops = career.stops + 1
   earn(3, 0)
   note("Released: " .. st.plate .. (reason and (" - " .. reason) or ""))
-  S.stop = nil
+  S.stop, S.ask, S.book = nil, false, false
   if S.call and S.call.kind.goal and S.call.kind.goal.stops then
     S.call.stops = S.call.stops + 1
   end
@@ -954,12 +955,49 @@ local function escorts_tick()
 end
 
 -- Into the back of the player's car: the person walks to it and is gone (taken to the station).
+-- The police station a prisoner is taken to: a place on a road some way off, the same one
+-- for the whole shift.
+local function station()
+  if S.station then return S.station end
+  local x, y = me()
+  if not x then return nil end
+  for _ = 1, 60 do
+    local a = math.random() * math.pi * 2
+    local r = 600 + math.random() * 900
+    local px, py = x + math.sin(a) * r, y + math.cos(a) * r
+    local lane = omsi.map.lane(px, py)
+    if lane and lane.distance and lane.distance < 6 then
+      local name = (lane.name and lane.name ~= "") and lane.name or nil
+      if not name then
+        local best, bd = nil, 500
+        for _, st in ipairs(omsi.map.stops() or {}) do
+          local dd = dist(px, py, st.x, st.y)
+          if st.name and st.name ~= "" and dd < bd then best, bd = st.name, dd end
+        end
+        name = best
+      end
+      S.station = { x = px, y = py, name = "Police station" .. (name and (", " .. name) or "") }
+      return S.station
+    end
+  end
+  return nil
+end
+
 local function into_my_car(pid, name)
   local function gone()
-    if omsi.people and omsi.people.remove then omsi.people.remove(pid) end
-    toast((name or "The suspect") .. " is in the back of your car. Transport to the station.", "Arrest", LIGHT)
+    if pid and omsi.people and omsi.people.remove then omsi.people.remove(pid) end
+    sound("beep.wav")
+    local st = station()
+    if st then
+      S.prisoners = S.prisoners or {}
+      S.prisoners[#S.prisoners + 1] = name or "the suspect"
+      if settings.markers then props.marker("station", st.x, st.y, { 0.2, 0.45, 1.0, 0.35 }) end
+      toast((name or "The suspect") .. " is handcuffed and in the back of your car.\nTake them to the " .. st.name .. ".", "Arrest", LIGHT)
+    else
+      toast((name or "The suspect") .. " is handcuffed and taken away by a transport van.", "Arrest", LIGHT)
+    end
   end
-  if my_car then
+  if my_car and pid then
     local rx, ry = props.offset(my_car.x, my_car.y, my_car.h or 0, -0.6, 1.6)
     escort(pid, rx, ry, my_car.z, gone)
   else
@@ -987,7 +1025,7 @@ local function order_out()
   if not pid then toast("The driver stays in the car (no people on this map right now).", "Traffic stop"); return end
   st.out = pid
   st.out_door = { x = dx, y = dy, z = z }
-  sound("piep.wav")
+  sound("beep.wav")
   toast("\"Step out of the vehicle, please.\" " .. st.driver.name .. " gets out.", "Traffic stop", LIGHT)
 end
 
@@ -1007,14 +1045,24 @@ local function at_window()
   return d ~= nil and d < 2.5
 end
 
+-- What is really going on with a stopped driver, drawn once (talk, checks and the search agree).
+local FINDS = { "nothing", "nothing", "nothing", "nothing", "drugs", "knife", "stolen phone" }
+local function stop_truth(st)
+  st.checked_base = st.checked_base or names.check()
+  st.hidden_find = st.hidden_find or FINDS[math.random(#FINDS)]
+  local over = st.measured and (st.measured.corrected - st.measured.limit) or nil
+  return talk.truth(st, { drank = st.checked_base.alcohol, stolen = (st.plate_checked and st.plate_checked.stolen) or st.fled or false,
+    find = st.hidden_find, wanted = st.checked_base.wanted, over = over })
+end
+
 local function check_plate()
   local st = S.stop
   if not st or st.plate_checked then return end
-  local r = names.check()
-  st.plate_checked = { apk = r.apk, insured = r.insured, stolen = math.random() < 0.02,
+  local r = st.checked_base or names.check()
+  st.plate_checked = { inspection = r.inspection, insured = r.insured, stolen = math.random() < 0.02,
     owner = (math.random() < 0.8) and st.driver.name or names.person().name }
   st.checked_base = r
-  sound("piep.wav")
+  sound("beep.wav")
 end
 
 local function check_driver()
@@ -1024,7 +1072,7 @@ local function check_driver()
     toast("Walk to the driver: get out and stand at the door.", "Traffic stop"); return
   end
   local r = st.checked_base or names.check()
-  if st.plate_checked then r.apk, r.insured = st.plate_checked.apk, st.plate_checked.insured end
+  if st.plate_checked then r.inspection, r.insured = st.plate_checked.inspection, st.plate_checked.insured end
   -- at a DUI checkpoint one in eight has had a drink
   if S.call and S.call.kind.goal and S.call.kind.goal.tests then
     S.call.tests = (S.call.tests or 0) + 1
@@ -1050,7 +1098,7 @@ local function laser()
   local lane = omsi.map.lane(car.x, car.y)
   local limit = lane and lane.speed_limit or 50
   local v = math.floor((car.speed or 0) + 0.5)
-  -- the measuring tolerance deducted in the Netherlands: 3 km/h up to 100, else 3 %
+  -- the measuring tolerance deducted in Germany: 3 km/h up to 100, else 3 %
   local corrected = (v <= 100) and (v - 3) or math.floor(v * 0.97)
   S.laser = { id = car.id, speed = v, corrected = corrected, limit = limit, distance = car.distance }
   local over = corrected - limit
@@ -1070,11 +1118,11 @@ local function act()
   if c and c.arrived then
     local p, d = person_near(c)
     if p and d and d < 4 and on_foot() and not p.identified then
-      p.identified = true; sound("piep.wav"); return
+      p.identified = true; sound("beep.wav"); return
     end
     local i = call_car_near(c)
     if i and not c.statements[i] then
-      c.statements[i] = names.person().name; sound("piep.wav"); return
+      c.statements[i] = names.person().name; sound("beep.wav"); return
     end
   end
 end
@@ -1082,7 +1130,7 @@ end
 -------------------------------------------------------------------------------------------
 -- the shift report
 
-local REPORT = "rapport"
+local REPORT = "report"
 local function shift_report(sh)
   local mins = math.floor((S.t - sh.t) / 60 + 0.5)
   local function diff(k) return (career[k] or 0) - (sh.career[k] or 0) end
@@ -1175,6 +1223,12 @@ local function set_duty(on)
     if S.backup then backup_off("end of shift") end
     if S.chase then omsi.traffic.clear_goal(S.chase.id); S.chase = nil end
     if S.priority then set_priority(false) end
+    if S.prisoners and #S.prisoners > 0 then
+      note("Prisoners handed to a transport van: " .. #S.prisoners)
+      S.prisoners = nil
+    end
+    props.clear("station")
+    S.station = nil
     S.offer = nil
     route_off()
     S.status = "Off duty"
@@ -1285,10 +1339,24 @@ local function panel()
               ("Someone is waiting at the call" .. (pd and (", " .. fmt_dist(pd)) or "") .. ". Walk over to them."))
           end
         end
+        if p.talk then
+          for i = math.max(1, #p.talk - 3), #p.talk do
+            local e = p.talk[i]
+            local lie = e.claim == "clean" and p.searched and p.find ~= "nothing"
+            rows[#rows + 1] = { type = "text", text = "\"" .. e.a .. "\"" .. (lie and "  - a lie!" or ""), size = 12,
+              color = lie and RED or "#D8E2F5" }
+          end
+        end
         add({ type = "box", color = BLUE, children = rows })
         if pd and pd < 4 and on_foot() then
           if not p.identified then add(btn("p_id", "Talk and ask for ID", "badge", nil, settings.key_check)) end
           if p.identified and not p.searched and not c.kind.missing and not c.kind.witness then add(btn("p_search", "Search", "back_hand")) end
+          add({ type = "button", id = "pask", text = S.ask and "Close questions" or "Ask a question", icon = "forum" })
+          if S.ask then
+            for _, q in ipairs(talk.PERSON_QUESTIONS) do
+              if not (p.asked and p.asked[q.id]) then add({ type = "button", id = "pq_" .. q.id, text = q.text }) end
+            end
+          end
         end
       end
       local here_car = c.arrived and call_car_near(c)
@@ -1298,7 +1366,7 @@ local function panel()
         for i, o in ipairs(c.kind.outcomes) do
           local ok = true
           if o.arrest and c.person and not (c.person.refuses or (c.person.searched and c.person.find ~= "nothing")) then ok = false end
-          if c.kind.missing and o.id ~= "gevonden" then ok = false end
+          if c.kind.missing and o.id ~= "found" then ok = false end
           if ok then add(btn("out" .. i, o.text, "check_circle")) end
         end
       end
@@ -1335,8 +1403,8 @@ local function panel()
       end
       if st.plate_checked then
         local k = st.plate_checked
-        rows[#rows + 1] = { type = "text", text = "Plate: registered to " .. k.owner .. "  ·  MOT " .. (k.apk and "valid" or "EXPIRED")
-          .. "  ·  insurance " .. (k.insured and "insured" or "UNINSURED"), size = 13, color = (k.apk and k.insured) and "#FFFFFF" or RED }
+        rows[#rows + 1] = { type = "text", text = "Plate: registered to " .. k.owner .. "  ·  TÜV " .. (k.inspection and "valid" or "EXPIRED")
+          .. "  ·  insurance " .. (k.insured and "insured" or "UNINSURED"), size = 13, color = (k.inspection and k.insured) and "#FFFFFF" or RED }
         if k.stolen then rows[#rows + 1] = { type = "text", text = "FLAGGED: vehicle reported stolen!", size = 13, color = RED, weight = "bold" } end
       end
       if st.checked then
@@ -1352,6 +1420,18 @@ local function panel()
           or (not on_foot() and "Get out and walk to the driver's door."
           or ("Walk to the door" .. (st.foot_dist and string.format(" (%.1f m to go)", st.foot_dist) or "") .. ".")))
       end
+      if st.talk and #st.talk > 0 then
+        rows[#rows + 1] = small("Driver: " .. talk.mood_text(st.truth), "#FFFFFF")
+        for i = math.max(1, #st.talk - 4), #st.talk do
+          local e = st.talk[i]
+          local lie = e.claim and talk.caught_lying(st, e.claim)
+          rows[#rows + 1] = { type = "text", text = "\"" .. e.a .. "\"" .. (lie and "  - a lie!" or ""), size = 12,
+            color = lie and RED or "#D8E2F5" }
+        end
+      end
+      if st.tickets and #st.tickets > 0 then
+        rows[#rows + 1] = small("Tickets: " .. table.concat(st.tickets, ", "), "#FFFFFF")
+      end
       add({ type = "box", color = LIGHT, children = rows })
       if st.out then
         rows[#rows + 1] = small(st.driver.name .. " is standing behind the vehicle.", "#FFFFFF")
@@ -1364,11 +1444,32 @@ local function panel()
       if not st.out and on_foot() then add(btn("out", "Order driver out", "person", nil, settings.key_out)) end
       if st.out and not st.searched then add(btn("search_driver", "Search the driver", "back_hand")) end
       if st.plate_checked and not st.checked and at_window() then add(btn("check", "Licence and breath test", "badge", nil, settings.key_check)) end
-      if st.measured and st.measured.corrected > st.measured.limit then add(btn("fine_speed", "Speeding ticket", "speed")) end
       local k = st.checked or {}
       local pk = st.plate_checked or {}
-      if (st.plate_checked and (not pk.apk or not pk.insured)) or (st.checked and k.licence ~= "valid") then
-        add(btn("fine_papers", "Ticket for papers", "description"))
+      if at_window() then
+        add({ type = "row", children = {
+          { type = "button", id = "ask", text = S.ask and "Close questions" or "Ask a question", icon = "forum", grow = true },
+          { type = "button", id = "book", text = S.book and "Close ticket book" or "Write a ticket", icon = "receipt_long", grow = true },
+        } })
+        if S.ask then
+          for _, q in ipairs(talk.STOP_QUESTIONS) do
+            if not (st.asked and st.asked[q.id]) then add({ type = "button", id = "ask_" .. q.id, text = q.text }) end
+          end
+        end
+        if S.book then
+          for _, o in ipairs(names.offences) do
+            local ok = not (st.issued and st.issued[o.id])
+            if o.needs == "measured" then ok = ok and st.measured and st.measured.corrected > st.measured.limit end
+            if o.needs == "no_inspection" then ok = ok and st.plate_checked and not pk.inspection end
+            if o.needs == "uninsured" then ok = ok and st.plate_checked and not pk.insured end
+            if o.needs == "licence" then ok = ok and st.checked and k.licence ~= "valid" end
+            if ok then
+              local amount = o.amount or (st.measured and names.fines.speed(st.measured.corrected - st.measured.limit)) or 0
+              add({ type = "button", id = "tk_" .. o.id, text = string.format("%s  ·  %s%s", o.text, fmt.money(amount, "EUR"),
+                o.points and string.format("  ·  %d pt", o.points) or "") })
+            end
+          end
+        end
       end
       if (st.searched and st.find ~= "nothing") or st.fled or pk.stolen or (st.checked and (k.wanted or k.alcohol > 0.5 or k.licence == "revoked")) then
         add(btn("arrest", "Arrest", "warning", RED))
@@ -1376,6 +1477,14 @@ local function panel()
       add(btn("release", "Release", "directions_car", nil, settings.key_release))
     end
 
+    if S.prisoners and #S.prisoners > 0 and S.station then
+      local x, y = me()
+      add({ type = "box", color = BLUE, children = {
+        { type = "text", text = "In custody: " .. table.concat(S.prisoners, ", "), weight = "bold" },
+        small("Take them to the " .. S.station.name .. (x and (" (" .. fmt_dist(dist(x, y, S.station.x, S.station.y)) .. ")") or "")
+          .. " and stop there.", "#FFFFFF"),
+      } })
+    end
     if not S.offer and not S.call and not S.stop then
       add({ type = "text", text = "Available. Waiting for a call...", size = 13, color = GREY })
     end
@@ -1510,20 +1619,64 @@ omsi.on("ui_click", function(p, el)
     if not c.tow_sent then toast("No tow truck is available.", "Tow truck", RED) end
   elseif el == "p_id" or el == "statement" then act()
   elseif el == "p_search" and S.call and S.call.person then
-    S.call.person.searched = true; sound("piep.wav")
+    S.call.person.searched = true; sound("beep.wav")
   elseif el == "plate" then check_plate()
   elseif el == "out" then order_out()
   elseif el == "search_driver" and S.stop and S.stop.out then
-    local finds = { "nothing", "nothing", "nothing", "nothing", "drugs", "knife", "stolen phone" }
-    S.stop.searched, S.stop.find = true, finds[math.random(#finds)]
-    sound("piep.wav")
+    stop_truth(S.stop)
+    S.stop.searched, S.stop.find = true, S.stop.hidden_find
+    sound("beep.wav")
   elseif el == "check" then check_driver()
+  elseif el == "ask" or el == "pask" then S.ask = not S.ask; S.book = false
+  elseif el:sub(1, 3) == "pq_" and S.call and S.call.person then
+    local c, p, q = S.call, S.call.person, el:sub(4)
+    p.asked = p.asked or {}
+    if not p.asked[q] then
+      p.asked[q] = true
+      local a, claim = talk.answer_person(c, p, q)
+      p.talk = p.talk or {}
+      p.talk[#p.talk + 1] = { q = q, a = a, claim = claim }
+    end
+  elseif el == "book" then S.book = not S.book; S.ask = false
+  elseif el:sub(1, 4) == "ask_" and S.stop and at_window() then
+    local st, q = S.stop, el:sub(5)
+    stop_truth(st)
+    st.asked = st.asked or {}
+    if not st.asked[q] then
+      st.asked[q] = true
+      local a, claim = talk.answer_stop(st, q)
+      st.talk = st.talk or {}
+      st.talk[#st.talk + 1] = { q = q, a = a, claim = claim }
+      if q == "anything" and claim == nil and st.hidden_find ~= "nothing" then
+        -- (owned up: the search is a formality)
+        st.searched, st.find = true, st.hidden_find
+      end
+    end
+  elseif el:sub(1, 3) == "tk_" and S.stop then
+    local st, id = S.stop, el:sub(4)
+    for _, o in ipairs(names.offences) do
+      if o.id == id and not (st.issued and st.issued[id]) then
+        st.issued = st.issued or {}
+        st.issued[id] = true
+        local amount = o.amount
+        if id == "speed" and st.measured then amount = names.fines.speed(st.measured.corrected - st.measured.limit) end
+        if amount and amount > 0 then
+          fine(amount, o.text)
+          st.tickets = st.tickets or {}
+          st.tickets[#st.tickets + 1] = o.text
+          local t = stop_truth(st)
+          local said = names.reactions[t.mood] or names.reactions.calm
+          st.talk = st.talk or {}
+          st.talk[#st.talk + 1] = { q = "ticket", a = said[math.random(#said)] }
+        end
+      end
+    end
   elseif el == "fine_speed" and S.stop and S.stop.measured then
     local m = S.stop.measured
     fine(names.fines.speed(m.corrected - m.limit), string.format("%d km/h over the limit", m.corrected - m.limit))
   elseif el == "fine_papers" and S.stop then
     local k, pk, sum = S.stop.checked or {}, S.stop.plate_checked or {}, 0
-    if pk.apk == false then sum = sum + names.fines.no_apk end
+    if pk.inspection == false then sum = sum + names.fines.no_inspection end
     if pk.insured == false then sum = sum + names.fines.uninsured end
     if k.licence == "expired" then sum = sum + names.fines.licence_expired end
     if sum > 0 then fine(sum, "Papers not in order") end
@@ -1545,7 +1698,7 @@ omsi.on("ui_click", function(p, el)
     -- the car stays and is towed away a little later
     if HAS_STOP then omsi.traffic.pull_over(id) end
     omsi.after(40, function() omsi.traffic.remove(id) end)
-    if pid then into_my_car(pid, name) end
+    into_my_car(pid, name)
     if S.call and S.call.target_id == id then finish(S.call.kind.outcomes[1]) end
   elseif el == "release" then release_car()
   end
@@ -1586,7 +1739,7 @@ local function tick()
       if settings.auto_status then S.status = "On scene" end
       if S.priority then set_priority(false) end
       note("On scene: call " .. c.no)
-      sound("piep.wav")
+      sound("beep.wav")
       props.clear("call" .. c.no .. "_m")
     end
     if c.arrived and c.stay_left and c.stay_left > 0 then
@@ -1599,12 +1752,29 @@ local function tick()
   units_tick()
   escorts_tick()
   note_my_car()
-  -- the navigator's route: to the suspect, to the call, or none
+  -- prisoners booked in at the station: stop there (in the car, nearly standing)
+  if S.prisoners and #S.prisoners > 0 and S.station then
+    local x, y = me()
+    local v = (omsi.has_vehicle() and not on_foot()) and math.abs(omsi.speed() or 0) or 99
+    if x and dist(x, y, S.station.x, S.station.y) < 35 and v < 8 then
+      local n = #S.prisoners
+      career.bookings = (career.bookings or 0) + n
+      earn(10 * n, 0)
+      toast(table.concat(S.prisoners, ", ") .. (n == 1 and " is" or " are") .. " booked in. Good work.", S.station.name, GREEN)
+      note("Booked in at the station: " .. table.concat(S.prisoners, ", "))
+      sound("dispatch.wav")
+      S.prisoners = nil
+      props.clear("station")
+    end
+  end
+  -- the navigator's route: to the suspect, to the call, to the station, or none
   if S.chase then
     local car = omsi.traffic.get(S.chase.id)
     if car then route_to(car.x, car.y, "Suspect " .. S.chase.plate) end
   elseif S.call and not S.call.arrived then
     route_to(S.call.x, S.call.y, "Call " .. S.call.no .. ": " .. S.call.kind.title)
+  elseif S.prisoners and #S.prisoners > 0 and S.station then
+    route_to(S.station.x, S.station.y, S.station.name)
   else
     route_off()
   end

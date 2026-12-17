@@ -18,7 +18,7 @@ macro_rules! languages {
         pub static LANGUAGES: &[(&str, &str)] = &[$(($lang, include_str!(concat!("../../omsi-app/locales/app.", $lang, ".yml")))),*];
     };
 }
-languages!("be" "ca" "cs" "de" "es" "fr" "hi" "hu" "id" "it" "ja" "ka" "kk" "ko" "ms" "nl" "pl" "pt" "pt-pt" "ru" "sr" "sv" "th" "tl" "tr" "uk" "vi" "zh" "zh-tw");
+languages!("be" "ca" "cs" "de" "es" "fr" "hi" "hu" "id" "it" "ja" "ka" "kk" "ko" "ms" "pl" "pt" "pt-pt" "ru" "sr" "sv" "th" "tl" "tr" "uk" "vi" "zh" "zh-tw");
 
 static PINNED: OnceLock<&'static str> = OnceLock::new();
 
@@ -174,7 +174,7 @@ pub fn trf(text: &str, vars: &[(&str, &dyn Display)]) -> String {
 mod tests {
     #[test]
     fn storage_and_graphics_messages_reach_every_launcher_language() {
-        for lang in "ca ru de fr uk be kk pl cs hu es pt pt-pt it nl tr ja zh hi zh-tw ko th vi id ms tl sv sr ka".split(' ') {
+        for lang in "ca ru de fr uk be kk pl cs hu es pt pt-pt it tr ja zh hi zh-tw ko th vi id ms tl sv sr ka".split(' ') {
             let table = super::language_table(lang);
             for key in ["Road glare", "Traffic headlight brightness", "Apply graphics changes?", "Disk cache and multiplayer downloads", "Unknown cache scope."] {
                 assert!(table.get(key).is_some_and(|value| !value.is_empty() && value != key), "{lang}: {key}");
@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn full_bus_labels_and_help_are_translated_in_all_29_languages() {
-        let langs = "ca ru de fr uk be kk pl cs hu es pt pt-pt it nl tr ja zh hi zh-tw ko th vi id ms tl sv sr ka";
+        let langs = "ca ru de fr uk be kk pl cs hu es pt pt-pt it tr ja zh hi zh-tw ko th vi id ms tl sv sr ka";
         let texts = [
             "Passengers react to full buses",
             "Optional visual acknowledgement when an approaching compatible bus is at passenger capacity",
@@ -223,7 +223,7 @@ mod tests {
             "Built-up snow on roads and roofs",
             "While it snows, snow builds up on the roads and on the vehicles' roofs, with ruts and tyre tracks, and thaws again; off: the weather's own snow on road, as in OMSI 2",
         ];
-        let langs = "de fr ru uk be kk pl cs hu es pt pt-pt it nl tr ja zh-tw ko th vi id ms tl zh hi ca sv sr ka";
+        let langs = "de fr ru uk be kk pl cs hu es pt pt-pt it tr ja zh-tw ko th vi id ms tl zh hi ca sv sr ka";
         for lang in langs.split(' ') {
             let table = super::language_table(lang);
             for text in texts {

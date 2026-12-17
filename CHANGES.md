@@ -11,6 +11,24 @@ release workflow turns that heading into the version number and starts a new, em
 
 ## Unreleased
 
+### New
+
+- **Talk to drivers and people at calls**: *Ask a question* in the panel ("Have you had anything
+  to drink today?", "Is this your car?", "Anything in the car I should know about?"). How they
+  answer depends on what is really going on, and their mood shows. Somebody with something to
+  hide may lie: when the breath test or the search proves it, the answer turns red.
+- **Ticket book**: *Write a ticket* opens a list of offences with the fine and the points
+  (speeding, red light, phone at the wheel, seat belt, tailgating, TÜV, licence, insurance).
+  The driver reacts to every ticket.
+- **Handcuffs and the station**: an arrested suspect is cuffed and put in the back of your car.
+  The navigator takes you to the police station; stop there to book them in for extra points.
+
+### Changes
+
+- **No more Dutch**: names, towns and number plates are German now (for example `B-KL 1234`),
+  fines follow the German catalogue, and the launcher, the game and the installer are offered
+  in English or German (Dutch is gone from the language lists).
+
 ## 1.0.3
 
 ### New
