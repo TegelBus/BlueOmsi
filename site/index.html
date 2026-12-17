@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BlueOmsi - the police sim on the openOMSI engine</title>
+<meta name="description" content="BlueOmsi turns the OMSI 2 world into a police simulator: dispatch calls, traffic stops, pursuits, backup, ambulances and a precinct-terminal launcher. Free and open source.">
+<meta property="og:title" content="BlueOmsi">
+<meta property="og:description" content="Go on duty: calls from dispatch, traffic stops, pursuits and more, in the OMSI 2 world.">
+<meta property="og:image" content="img/launcher.jpg">
+<link rel="icon" href="img/logo.svg">
+<style>
+:root { --bg: #04060b; --panel: #0a1224; --line: #16264a; --blue: #2f7bff; --blue2: #4d90ff; --red: #e04848; --text: #eef3ff; --dim: #8d9cbb; --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --cut: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; background: #04060b; }
+body { font: 16px/1.6 Inter, "Segoe UI", system-ui, sans-serif; color: var(--text); background:
+  linear-gradient(rgba(47,123,255,.035) 1px, transparent 1px) 0 0 / 32px 32px,
+  linear-gradient(90deg, rgba(47,123,255,.035) 1px, transparent 1px) 0 0 / 32px 32px,
+  radial-gradient(120% 70% at 50% -10%, #0c1a3a 0%, var(--bg) 60%) fixed; }
+a { color: var(--blue2); text-decoration: none; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+
+/* the bar */
+header.bar { position: sticky; top: 0; z-index: 10; background: rgba(5,9,18,.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+header.bar::after { content: ""; display: block; height: 2px; background: linear-gradient(90deg, transparent, var(--blue) 20%, var(--blue) 48%, var(--red) 52%, var(--red) 80%, transparent); opacity: .8; }
+.bar .wrap { display: flex; align-items: center; gap: 28px; height: 64px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 900; letter-spacing: .18em; color: #fff; }
+.brand img { width: 34px; filter: drop-shadow(0 0 10px rgba(47,123,255,.5)); }
+.brand i { font-style: normal; color: var(--blue2); }
+nav.links { display: flex; gap: 4px; flex: 1; }
+nav.links a { color: var(--dim); font-size: 12.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; padding: 8px 12px; }
+nav.links a:hover { color: #fff; }
+.btn { display: inline-flex; align-items: center; gap: 10px; padding: 12px 22px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; font-size: 13px; color: #fff;
+  background: linear-gradient(90deg, #1f5fd1, var(--blue)); clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); border: 0; cursor: pointer; }
+.btn:hover { filter: brightness(1.12); }
+.btn.ghost { background: #0b1428; box-shadow: inset 0 0 0 1px var(--line); }
+.btn.big { padding: 18px 40px; font-size: 16px; letter-spacing: .2em; background: linear-gradient(90deg, #1f5fd1, var(--blue) 45%, var(--red) 140%); box-shadow: 0 12px 40px rgba(47,123,255,.45); }
+
+/* hero */
+.hero { position: relative; padding: 90px 0 70px; overflow: hidden; }
+.lightbar { display: flex; gap: 8px; height: 8px; margin-bottom: 34px; max-width: 520px; }
+.lightbar i { flex: 1; background: #12203d; }
+.lightbar .l { animation: fb 1.2s infinite; } .lightbar .r { animation: fr 1.2s infinite; }
+@keyframes fb { 0%,10%,20%,30% { background: var(--blue); box-shadow: 0 0 22px 4px rgba(47,123,255,.85); } 5%,15%,25%,100% { background: #12203d; box-shadow: none; } }
+@keyframes fr { 0%,45% { background: #12203d; } 50%,60%,70% { background: var(--red); box-shadow: 0 0 22px 4px rgba(224,72,72,.8); } 55%,65%,75%,100% { background: #12203d; box-shadow: none; } }
+.kicker { font: 700 12px/1 var(--mono); letter-spacing: .24em; color: var(--blue2); text-transform: uppercase; }
+.hero h1 { font-size: clamp(40px, 6.4vw, 78px); line-height: 1.02; font-weight: 900; text-transform: uppercase; letter-spacing: .01em; margin: 16px 0 18px; }
+.hero h1 span { background: linear-gradient(90deg, #fff, #8db8ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero p.lead { font-size: 19px; color: #b3c1dd; max-width: 640px; }
+.cta { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 34px; }
+.ver { font: 700 12px/1.4 var(--mono); color: #5f7299; letter-spacing: .1em; text-transform: uppercase; }
+.ticker { margin-top: 56px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: rgba(3,6,12,.7); overflow: hidden; white-space: nowrap; font: 700 12px/34px var(--mono); letter-spacing: .08em; color: var(--blue2); }
+.ticker div { display: inline-block; padding-left: 100%; animation: tk 70s linear infinite; }
+.ticker b { color: var(--red); margin: 0 6px 0 34px; }
+@keyframes tk { to { transform: translateX(-100%); } }
+
+/* sections */
+section { padding: 70px 0; }
+.head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 30px; }
+.head h2 { font-size: 30px; font-weight: 900; text-transform: uppercase; letter-spacing: .06em; }
+.head h2::before { content: "// "; color: var(--blue); }
+.head small { font: 700 11px/1 var(--mono); color: #3a4d78; letter-spacing: .16em; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.card { background: linear-gradient(180deg, var(--panel), #070c18); border: 1px solid var(--line); padding: 22px; clip-path: var(--cut); }
+.card h3 { font-size: 17px; margin: 12px 0 6px; }
+.card p { color: var(--dim); font-size: 14.5px; }
+.ico { width: 44px; height: 44px; display: grid; place-items: center; background: #11203f; color: var(--blue2); font-size: 22px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+.shot { border: 1px solid var(--line); clip-path: var(--cut); background: #000; }
+.shot img { display: block; width: 100%; }
+.shots { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+.cap { font: 700 11px/1 var(--mono); letter-spacing: .14em; color: #5f7299; text-transform: uppercase; margin-top: 10px; }
+.units { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.unit .tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 12px; }
+.unit .tags em { font-style: normal; font-size: 12px; padding: 2px 8px; background: #0f1b35; color: #8db8ff; border: 1px solid #1a2c55; }
+.calls { columns: 3 220px; column-gap: 26px; }
+.calls li { list-style: none; break-inside: avoid; padding: 9px 0; border-bottom: 1px solid #0f1a32; display: flex; gap: 10px; align-items: baseline; }
+.calls li b { font: 800 10.5px/1 var(--mono); padding: 3px 6px; color: #fff; }
+.p1 { background: var(--red); } .p2 { background: var(--blue); } .p3 { background: #34466e; }
+.steps { counter-reset: s; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.step { position: relative; padding-top: 60px; }
+.step::before { counter-increment: s; content: counter(s, decimal-leading-zero); position: absolute; top: 18px; left: 22px; font: 900 28px/1 var(--mono); color: var(--blue); }
+.keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 22px; }
+.keys div { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid #0f1a32; color: #b3c1dd; font-size: 14.5px; }
+kbd { font: 700 12px/1 var(--mono); padding: 6px 8px; background: #0b1428; border: 1px solid #1f3462; color: #fff; min-width: 70px; text-align: center; }
+details { border-bottom: 1px solid var(--line); padding: 16px 0; }
+summary { cursor: pointer; font-weight: 700; list-style: none; }
+summary::before { content: "+ "; color: var(--blue); font-family: var(--mono); }
+details[open] summary::before { content: "- "; }
+details p { color: var(--dim); margin-top: 8px; }
+footer { border-top: 1px solid var(--line); padding: 34px 0 50px; color: #5f7299; font-size: 13.5px; }
+footer .wrap { display: flex; gap: 30px; flex-wrap: wrap; justify-content: space-between; }
+footer p { max-width: 640px; }
+.hero-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 40px; align-items: center; }
+.hero-shot { perspective: 1400px; }
+.hero-shot .shot { transform: rotateY(-14deg) rotateX(4deg); box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 60px rgba(47,123,255,.25); transform-origin: left center; }
+@media (max-width: 1000px) { .hero-grid { grid-template-columns: 1fr; } .hero-shot .shot { transform: none; } }
+@media (max-width: 860px) { nav.links { display: none; } .shots, .units { grid-template-columns: 1fr; } .hero { padding-top: 60px; } }
+</style>
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <a class="brand" href="#"><img src="img/logo.svg" alt=""><span>BLUE<i>OMSI</i></span></a>
+  <nav class="links"><a href="#features">Features</a><a href="#units">Units</a><a href="#calls">Calls</a><a href="#install">Install</a><a href="#faq">FAQ</a></nav>
+  <a class="btn" href="https://github.com/TegelBus/BlueOmsi/releases/latest">Download</a>
+</div></header>
+
+<div class="hero"><div class="wrap hero-grid"><div>
+  <div class="lightbar"><i class="l"></i><i class="r"></i></div>
+  <span class="kicker">Precinct terminal online</span>
+  <h1><span>Your shift</span><br>starts now.</h1>
+  <p class="lead">BlueOmsi turns the world of OMSI 2 into a police simulator. Take calls from dispatch, pull cars over, chase the ones that run, walk up to the driver's window, and call for backup, an ambulance or a tow truck. Free and open source.</p>
+  <div class="cta">
+    <a class="btn big" id="dl" href="https://github.com/TegelBus/BlueOmsi/releases/latest">Download for Windows</a>
+    <a class="btn ghost" href="https://github.com/TegelBus/BlueOmsi">Source on GitHub</a>
+    <span class="ver" id="ver">Windows 10/11 · x64 · needs OMSI 2</span>
+  </div>
+</div>
+<div class="hero-shot"><div class="shot"><img src="img/launcher.jpg" alt="The BlueOmsi launcher"></div></div>
+</div>
+<div class="ticker"><div>
+  <b>DISPATCH</b>any unit, collision with injuries, ambulance on its way
+  <b>17-04</b>traffic stop completed, driver warned
+  <b>DISPATCH</b>ANPR hit, stolen hatchback heading out of town
+  <b>17-12</b>pursuit, suspect boxed in, one in custody
+  <b>DISPATCH</b>missing person, elderly man, last seen near the park
+  <b>17-09</b>DUI checkpoint, one over the limit
+  <b>DISPATCH</b>burglary in progress, neighbour on the line
+</div></div></div>
+
+<section id="features"><div class="wrap">
+  <div class="head"><h2>Features</h2><small>SEC-01</small></div>
+  <div class="grid">
+    <div class="card"><div class="ico">&#9888;</div><h3>Dispatch calls</h3><p>19 kinds of call at real streets near you: collisions, burglaries, fights, missing persons, stolen vehicles. The navigator routes you there.</p></div>
+    <div class="card"><div class="ico">&#9873;</div><h3>Traffic stops</h3><p>Pull any car over. Run the plate from your seat, then step out, walk to the window, check the licence and do a breath test.</p></div>
+    <div class="card"><div class="ico">&#9823;</div><h3>Drivers who get out</h3><p>Order the driver out, search them, and lead an arrested suspect to the back of your car. Or let them get back in and drive on.</p></div>
+    <div class="card"><div class="ico">&#10148;</div><h3>Pursuits</h3><p>Not every driver stops. Fleeing cars choose their way away from you; box them in to end the chase.</p></div>
+    <div class="card"><div class="ico">&#9741;</div><h3>Backup and services</h3><p>Backup, ambulances and tow trucks route to you with lights and siren, and the traffic makes way for them, and for you.</p></div>
+    <div class="card"><div class="ico">&#9733;</div><h3>Career</h3><p>Points for every call, stop, ticket and arrest. Climb from Cadet to Chief Inspector; a shift report at the end of every shift.</p></div>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <div class="head"><h2>On patrol</h2><small>SEC-02</small></div>
+  <div class="shots">
+    <figure><div class="shot"><img src="img/launcher.jpg" alt="The BlueOmsi launcher: the shift screen"></div><figcaption class="cap">The launcher: pick your area, unit, vehicle and shift</figcaption></figure>
+    <figure><div class="shot"><img src="img/traffic-stop.jpg" alt="A traffic stop in BlueOmsi"></div><figcaption class="cap">A traffic stop, with backup on scene</figcaption></figure>
+  </div>
+</div></section>
+
+<section id="units"><div class="wrap">
+  <div class="head"><h2>Choose your unit</h2><small>SEC-03</small></div>
+  <div class="units">
+    <div class="card unit"><h3>Emergency Response</h3><p>First on scene for everything, from collisions to burglaries in progress.</p><div class="tags"><em>All 19 calls</em><em>Pursuits</em><em>Fights</em><em>Hit and run</em></div></div>
+    <div class="card unit"><h3>Traffic Police</h3><p>The road is yours: speed and DUI checks, collisions, stolen vehicles.</p><div class="tags"><em>Speed checks</em><em>DUI checkpoints</em><em>Collisions</em><em>Road rage</em><em>Stolen vehicles</em></div></div>
+    <div class="card unit"><h3>Community Policing</h3><p>Know the neighbourhood: disturbances, shoplifters, missing persons.</p><div class="tags"><em>Disturbances</em><em>Shoplifting</em><em>Missing persons</em><em>Drunk people</em><em>Burglaries</em></div></div>
+  </div>
+</div></section>
+
+<section id="calls"><div class="wrap">
+  <div class="head"><h2>Calls</h2><small>SEC-04 · A1 urgent · A2 · B</small></div>
+  <ul class="calls">
+    <li><b class="p1">A1</b>Traffic collision</li><li><b class="p1">A1</b>Injury collision</li><li><b class="p1">A1</b>Hit and run</li>
+    <li><b class="p1">A1</b>Stolen vehicle (ANPR)</li><li><b class="p1">A1</b>Burglary in progress</li><li><b class="p1">A1</b>Fight</li>
+    <li><b class="p2">A2</b>Broken-down vehicle</li><li><b class="p2">A2</b>Disturbance</li><li><b class="p2">A2</b>Suspicious situation</li>
+    <li><b class="p2">A2</b>Shoplifting</li><li><b class="p2">A2</b>Missing person</li><li><b class="p2">A2</b>Road rage</li>
+    <li><b class="p2">A2</b>Drunk person</li><li><b class="p2">A2</b>Animal on the road</li><li><b class="p3">B</b>Roadworks closure</li>
+    <li><b class="p3">B</b>Traffic check</li><li><b class="p3">B</b>Speeding complaints</li><li><b class="p3">B</b>DUI checkpoint</li>
+    <li><b class="p3">B</b>Abandoned vehicle</li>
+  </ul>
+</div></section>
+
+<section id="install"><div class="wrap">
+  <div class="head"><h2>Install</h2><small>SEC-05</small></div>
+  <div class="steps">
+    <div class="card step"><h3>Have OMSI 2</h3><p>BlueOmsi runs on the content of your own OMSI 2 installation: its maps, buses and cars.</p></div>
+    <div class="card step"><h3>Download</h3><p>Get the BlueOmsi zip from the <a href="https://github.com/TegelBus/BlueOmsi/releases/latest">latest release</a> and unzip it into a folder of its own.</p></div>
+    <div class="card step"><h3>Start</h3><p>Run <code>openomsi.exe</code>. The launcher finds OMSI 2 and opens on the Shift screen.</p></div>
+    <div class="card step"><h3>Go on duty</h3><p>Pick area, unit and vehicle, press START SHIFT. Updates arrive through the launcher, signed.</p></div>
+  </div>
+  <div class="head" style="margin-top:50px"><h2>Keys</h2><small>SEC-06</small></div>
+  <div class="keys">
+    <div><kbd>Ctrl+D</kbd>On / off duty</div><div><kbd>Ctrl+A</kbd>Accept a call</div><div><kbd>Ctrl+Y</kbd>Priority: lights and siren</div>
+    <div><kbd>Ctrl+S</kbd>Stop the car ahead</div><div><kbd>Ctrl+K</kbd>Check, question, statement</div><div><kbd>Ctrl+O</kbd>Order the driver out</div>
+    <div><kbd>Ctrl+L</kbd>Speed gun</div><div><kbd>Ctrl+R</kbd>Let the car go</div><div><kbd>Ctrl+B</kbd>Backup</div>
+    <div><kbd>Ctrl+Shift+G</kbd>Get out of the vehicle</div><div><kbd>G</kbd>Get back in</div><div><kbd>Ctrl+P</kbd>Panel on / off</div>
+  </div>
+</div></section>
+
+<section id="faq"><div class="wrap">
+  <div class="head"><h2>FAQ</h2><small>SEC-07</small></div>
+  <details><summary>Do I need OMSI 2?</summary><p>Yes. Like openOMSI, BlueOmsi uses the maps and vehicles of your OMSI 2 installation; it does not contain them.</p></details>
+  <details><summary>Which maps does it work on?</summary><p>Any map. Calls are placed on the map's own roads; where the roads have no street names, dispatch names the nearest stop.</p></details>
+  <details><summary>Are there police cars?</summary><p>BlueOmsi uses the vehicles you have installed. Police car mods are picked out on the Shift screen; backup uses a traffic model whose name contains "Polizei" (changeable in the settings).</p></details>
+  <details><summary>Is it free?</summary><p>Yes, and open source under the GNU AGPL v3, like the openOMSI engine it is built on.</p></details>
+  <details><summary>Is this openOMSI?</summary><p>No. BlueOmsi is an independent fork of openOMSI with its own name, launcher and police gameplay. It is not made or endorsed by the openOMSI project.</p></details>
+</div></section>
+
+<footer><div class="wrap">
+  <p>BlueOmsi is an independent fork of <a href="https://github.com/openOMSI-org/openOMSI">openOMSI</a>, licensed under the GNU AGPL v3. Not affiliated with or endorsed by the openOMSI project, M-R-Software or Aerosoft. OMSI is a trademark of its owners.</p>
+  <p><a href="https://github.com/TegelBus/BlueOmsi">GitHub</a> · <a href="https://github.com/TegelBus/BlueOmsi/releases">Releases</a> · <a href="https://github.com/TegelBus/BlueOmsi/issues">Report a problem</a></p>
+</div></footer>
+
+<script>
+// The latest release: its version on the page, and the download straight to its zip.
+fetch('https://api.github.com/repos/TegelBus/BlueOmsi/releases/latest')
+  .then((r) => (r.ok ? r.json() : null))
+  .then((r) => {
+    if (!r) return;
+    const zip = (r.assets || []).find((a) => /^BlueOmsi-.*windows-x64\.zip$/.test(a.name));
+    if (zip) document.getElementById('dl').href = zip.browser_download_url;
+    const mb = zip ? ` · ${Math.round(zip.size / 1048576)} MB` : '';
+    document.getElementById('ver').textContent = `Version ${r.tag_name.replace(/^v/, '')} · Windows 10/11 x64${mb} · needs OMSI 2`;
+  })
+  .catch(() => {});
+</script>
+</body>
+</html>

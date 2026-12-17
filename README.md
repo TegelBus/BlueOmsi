@@ -15,6 +15,7 @@ It is **not** an official openOMSI release and is not endorsed by the openOMSI p
   stop and check cars, measure speeds, hand out fines and make arrests. Calls put cars,
   warning triangles, pylons and flashing blue lights on the road.
 * Its own name, logo, launcher identity and update channel (signed with BlueOmsi's own key).
+* A website: https://tegelbus.github.io/BlueOmsi/ (from `site/`).
 
 Traffic making way for a vehicle with lights and siren was already in openOMSI: a vehicle
 whose script sets `TrafficPriority` above 0.5 gets a corridor.

@@ -14,7 +14,7 @@ name: BlueOmsi
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "*.md"]
+    paths-ignore: ["docs/**", "*.md", "site/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
     inputs:
       publish:
