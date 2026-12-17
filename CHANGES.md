@@ -11,6 +11,8 @@ release workflow turns that heading into the version number and starts a new, em
 
 ## Unreleased
 
+## 1.0.4
+
 ### New
 
 - **Talk to drivers and people at calls**: *Ask a question* in the panel ("Have you had anything
