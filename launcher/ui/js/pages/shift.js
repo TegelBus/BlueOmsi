@@ -16,17 +16,17 @@ import { remembered, remember } from '../store.js';
 const UNITS = [
   {
     id: 'Emergency Response', icon: 'alert', title: 'Emergency Response',
-    text: 'First on scene for everything: collisions, disturbances, pursuits, stolen vehicles.',
+    text: 'Sent to every kind of call: collisions, disturbances, pursuits and stolen vehicles.',
     calls: ['All 19 kinds of call', 'Pursuits', 'Burglaries', 'Fights', 'Hit and run'],
   },
   {
     id: 'Traffic Police', icon: 'speed', title: 'Traffic Police',
-    text: 'The road is yours: speed checks, DUI checkpoints, breakdowns and every collision.',
+    text: 'Speed checks, DUI checkpoints, breakdowns and collisions.',
     calls: ['Speed checks', 'DUI checkpoints', 'Collisions', 'Hit and run', 'Stolen vehicles', 'Road rage', 'Abandoned vehicles', 'Animals on the road'],
   },
   {
     id: 'Community Policing', icon: 'user', title: 'Community Policing',
-    text: 'Know the neighbourhood: disturbances, suspicious people, shoplifters, traffic checks.',
+    text: 'Disturbances, suspicious people, shoplifters and traffic checks in the neighbourhood.',
     calls: ['Disturbances', 'Fights', 'Burglaries', 'Drunk people', 'Shoplifting', 'Missing persons', 'Traffic checks'],
   },
 ];
@@ -124,7 +124,7 @@ export function ShiftPage() {
       <div class="bo-hero-text">
         <span class="bo-kicker">${t('BlueOmsi Dispatch')}</span>
         <h1>${t('Ready for your shift?')}</h1>
-        <p>${t('Pick your area and unit, grab a car, and dispatch will take it from there.')}</p>
+        <p>${t('Pick your area, unit and car; dispatch sends the calls once you start.')}</p>
       </div>
       <div class="bo-ticker"><div>${RADIO.map(([who, what]) => html`<b>${who}</b>${t(what)}`)}</div></div>
       <label class="bo-callsign">
