@@ -170,6 +170,8 @@ impl Navigator {
         let Some(net) = global.as_deref().or(f.traffic.map(|t| &t.net)) else {
             return;
         };
+        // (the vehicle at the height of the road network: see `route::on_net`)
+        let bus = route::on_net(net, f.bus);
         let d = self.destination.as_mut().expect("destination navigation");
         let r = &mut self.route;
         let network = (self.global_version, net.lanes.len());
@@ -190,7 +192,7 @@ impl Navigator {
         let best = (r.progress..r.lanes.len().min(r.progress + 60))
             .filter_map(|k| {
                 let lane = net.lanes.get(r.lanes[k])?;
-                let (s, distance) = lane.nearest_point(f.bus)?;
+                let (s, distance) = lane.nearest_point(bus)?;
                 if distance > 16.0 || angle_diff(f.heading, lane.at(s).1 as f64).abs() > 100.0 {
                     return None;
                 }
@@ -212,7 +214,7 @@ impl Navigator {
                 if let Some(path) = d.path.as_ref() {
                     if k + 1 == r.lanes.len()
                         && s >= path.end_s - 10.0
-                        && (f.bus - path.end).truncate().length() < 20.0
+                        && (bus - path.end).truncate().length() < 20.0
                     {
                         d.status = DestinationStatus::Arrived;
                         r.lanes.clear();
@@ -230,7 +232,7 @@ impl Navigator {
         }
         if (d.path.is_none() || r.off_for > OFF_ROUTE_AFTER) && d.retry_in <= 0.0 {
             d.retry_in = REROUTE_EVERY * 2.0;
-            d.path = route_to_destination(net, f.bus, f.heading, d.at);
+            d.path = route_to_destination(net, bus, f.heading, d.at);
             d.status = if d.path.is_some() {
                 DestinationStatus::Navigating
             } else {
@@ -243,7 +245,7 @@ impl Navigator {
                 ..Route::default()
             };
             if let Some(l) = r.lanes.first().and_then(|&i| net.lanes.get(i)) {
-                r.s = l.nearest_point(f.bus).map(|p| p.0).unwrap_or(0.0);
+                r.s = l.nearest_point(bus).map(|p| p.0).unwrap_or(0.0);
             }
         }
     }

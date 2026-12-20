@@ -11,6 +11,12 @@ release workflow turns that heading into the version number and starts a new, em
 
 ## Unreleased
 
+### Fixes
+
+- **Navigator**: the route search now takes the vehicle at the height of the road under it, so
+  a map whose road network sits at another height than the car still finds the roads around
+  you. When no route is found, the game log says why (`navigator: no route from ...`).
+
 ## 1.0.5
 
 ### New look

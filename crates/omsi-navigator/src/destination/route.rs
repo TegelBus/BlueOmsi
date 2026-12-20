@@ -36,7 +36,79 @@ pub(crate) fn route_to_destination(
     heading: f64,
     at: DVec2,
 ) -> Option<DestinationPath> {
-    route_strict(net, bus, heading, at).or_else(|| route_forgiving(net, bus, heading, at))
+    // (the vehicle at the height of the road under it: a map whose road network sits at
+    // another height than the vehicle - its tiles' heights read another way - would leave
+    // every road "too far" in 3D)
+    let bus = on_net(net, bus);
+    let found =
+        route_strict(net, bus, heading, at).or_else(|| route_forgiving(net, bus, heading, at));
+    if found.is_none() {
+        explain_no_route(net, bus, at);
+    }
+    found
+}
+
+/// `p` at the height of the nearest street (in plan) within 300 m.
+pub(crate) fn on_net(net: &Network, p: DVec3) -> DVec3 {
+    let mut best: Option<(f64, f64)> = None;
+    for i in lanes_near(net, p.truncate(), 300.0) {
+        let l = &net.lanes[i];
+        if l.kind != LaneKind::Street {
+            continue;
+        }
+        for q in &l.points {
+            let d = (q.truncate() - p.truncate()).length();
+            if best.is_none_or(|b| d < b.0) {
+                best = Some((d, q.z));
+            }
+        }
+    }
+    match best {
+        Some((_, z)) => DVec3::new(p.x, p.y, z),
+        None => p,
+    }
+}
+
+/// Why no route was found, in the log (once in a while: the search is retried).
+fn explain_no_route(net: &Network, bus: DVec3, at: DVec2) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if now.saturating_sub(LAST.load(Ordering::Relaxed)) < 20 {
+        return;
+    }
+    LAST.store(now, Ordering::Relaxed);
+    let streets = net.lanes.iter().filter(|l| l.kind == LaneKind::Street).count();
+    let nearest = |c: DVec2| {
+        lanes_near(net, c, 600.0)
+            .into_iter()
+            .filter(|&i| net.lanes[i].kind == LaneKind::Street)
+            .filter_map(|i| {
+                let l = &net.lanes[i];
+                let (s, _) = l.nearest_point(c.extend(l.start().z))?;
+                let (p, h) = l.at(s);
+                Some((i, (p.truncate() - c).length(), p.z, h, l.next.len()))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    };
+    log::warn!(
+        "navigator: no route from ({:.1}, {:.1}, {:.1}) to ({:.1}, {:.1}): {} lanes, {} streets, \
+         grid {} cells; nearest street to the vehicle {:?}, to the destination {:?} \
+         (lane, distance, height, heading, next lanes)",
+        bus.x,
+        bus.y,
+        bus.z,
+        at.x,
+        at.y,
+        net.lanes.len(),
+        streets,
+        net.grid.len(),
+        nearest(bus.truncate()),
+        nearest(at),
+    );
 }
 
 fn route_strict(
