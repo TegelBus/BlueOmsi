@@ -367,3 +367,33 @@ fn a_driver_is_questioned_ticketed_and_taken_into_custody_without_errors() {
     ctrl(&mut p, &mut g, "KeyD");
     no_errors(&g);
 }
+
+#[test]
+fn a_pedestrian_is_stopped_questioned_checked_and_let_go() {
+    let (mut p, _d) = load("police-ped");
+    let mut g = Game::new();
+    p.frame(&mut g);
+    let owner = p.ui.borrow().panels()[0].owner;
+    ctrl(&mut p, &mut g, "KeyD");
+    g.vehicle = false;
+    g.view = "foot".into();
+    g.camera_pos = [129.0, 47.0, 0.0];
+    p.frame(&mut g);
+    ctrl(&mut p, &mut g, "KeyH");
+    assert!(toasted(&p, "Stop there"), "not stopped: {:?}", g.messages);
+    let click = |p: &mut Plugins, g: &mut Game, el: &str| {
+        p.ui.borrow_mut().click(owner, "dispatch", Some(el));
+        p.frame(g);
+    };
+    click(&mut p, &mut g, "ped_ask");
+    for q in ["where", "id", "drink", "pockets", "why"] {
+        click(&mut p, &mut g, &format!("pedq_{q}"));
+    }
+    click(&mut p, &mut g, "ped_id");
+    click(&mut p, &mut g, "ped_search");
+    ctrl(&mut p, &mut g, "KeyH");
+    for _ in 0..10 {
+        p.frame(&mut g);
+    }
+    no_errors(&g);
+}

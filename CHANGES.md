@@ -13,6 +13,12 @@ release workflow turns that heading into the version number and starts a new, em
 
 ### New
 
+- **Stop pedestrians**: on foot and on duty, walk up to somebody and press **Ctrl+H**. They
+  stand still and wait while you ask questions ("Where are you going?", "Do you have ID on
+  you?"), check their ID against the records, search them and arrest them or let them go
+  (Ctrl+H again, or *Let go*). Some carry drugs or a knife, some are wanted, and some lie;
+  walk more than 30 m away and they go on their way.
+
 - **Real crashes at collision calls**: the two cars of a collision or an injury collision now
   stand where they crashed: knocked off the road at an angle, dented, hazards on. They stay
   until the tow truck takes them or the call is closed.

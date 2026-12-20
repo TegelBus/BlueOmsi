@@ -54,6 +54,7 @@ local settings = omsi.plugin.settings({
   { key = "key_backup", type = "text", label = "Key: backup", default = "Ctrl+KeyB" },
   { key = "key_out", type = "text", label = "Key: order the driver out", default = "Ctrl+KeyO" },
   { key = "key_force", type = "text", label = "Key: force a call (dispatch one now)", default = "Ctrl+KeyN" },
+  { key = "key_ped", type = "text", label = "Key: stop the pedestrian in front of you", default = "Ctrl+KeyH" },
 }, "Police")
 
 local HAS_STOP = omsi.traffic.pull_over ~= nil
@@ -1034,6 +1035,93 @@ local function into_my_car(pid, name)
 end
 
 -- The driver of the stopped car steps out on the kerb side and stands behind the car.
+
+-------------------------------------------------------------------------------------------
+-- A pedestrian stopped on foot: they stand where they are (held) until let go or arrested.
+
+local function ped_release(reason)
+  local pd = S.ped
+  if not pd then return end
+  S.ped, S.ask = nil, false
+  if pd.gone then return end
+  -- on their way: some steps on, then out of the story
+  local p = omsi.people.get and omsi.people.get(pd.id)
+  local x, y = (p and p.x) or pd.x, (p and p.y) or pd.y
+  local mx, my = me()
+  local a = mx and math.atan(x - mx, y - my) or math.random() * math.pi * 2
+  escort(pd.id, x + math.sin(a) * 35, y + math.cos(a) * 35, nil,
+    function(pid) if omsi.people.remove then omsi.people.remove(pid) end end)
+  if reason then note("Pedestrian let go: " .. reason) end
+end
+
+local function stop_ped()
+  if not S.duty then toast("Go on duty first (" .. keyname(settings.key_duty) .. ").", "Pedestrian"); return end
+  if S.ped then toast("You are already speaking to someone. Let them go first.", "Pedestrian"); return end
+  if not on_foot() then toast("Get out of the car first (Ctrl+Shift+G).", "Pedestrian"); return end
+  if not (omsi.people and omsi.people.list and omsi.people.walk_to) then
+    toast("This version cannot stop pedestrians.", "Pedestrian"); return
+  end
+  local x, y = me()
+  local busy = {}
+  if S.call and S.call.person and S.call.person.id then busy[S.call.person.id] = true end
+  if S.stop and S.stop.out then busy[S.stop.out] = true end
+  local best, bd
+  for _, p in ipairs(omsi.people.list() or {}) do
+    local free = p.state == "strolling" or p.state == "idle" or p.state == "standing" or p.state == "leaving"
+    if free and not p.aboard and p.x and not busy[p.id] then
+      local d = dist(x, y, p.x, p.y)
+      if d < 7 and (not bd or d < bd) then best, bd = p, d end
+    end
+  end
+  if not best then toast("Nobody close enough. Walk up to a pedestrian (within a few metres).", "Pedestrian"); return end
+  if not omsi.people.walk_to(best.id, { x = best.x, y = best.y, z = best.z or omsi.map.ground(best.x, best.y) or 0 }) then
+    toast("They walk on: this person cannot be stopped.", "Pedestrian"); return
+  end
+  local who = names.person()
+  S.ped = { id = best.id, x = best.x, y = best.y, who = who, truth = talk.pedestrian(), identified = false, searched = false, talk = {} }
+  S.ask = false
+  sound("beep.wav")
+  toast("\"Police. Stop there, please.\"", "Pedestrian", LIGHT)
+  note("Pedestrian stopped")
+end
+
+local function ped_action(what)
+  local pd = S.ped
+  if not pd then return end
+  local t = pd.truth
+  if what == "id" then
+    pd.identified = true
+    if t.no_id then
+      toast("No ID on them. They give their name: " .. pd.who.name .. ".", "Pedestrian")
+    elseif t.wanted then
+      toast(pd.who.name .. " (" .. pd.who.born .. ", " .. pd.who.place .. ")\nWANTED: outstanding arrest warrant.", "Records check", RED)
+      sound("a1.wav")
+    else
+      toast(pd.who.name .. " (" .. pd.who.born .. ", " .. pd.who.place .. ")\nNo records.", "Records check", GREEN)
+    end
+  elseif what == "search" then
+    pd.searched = true
+    if t.find == "nothing" then
+      toast("Nothing found.", "Search", GREEN)
+    else
+      toast("You find a " .. t.find .. ".", "Search", RED)
+    end
+  elseif what == "arrest" then
+    pd.gone = true
+    career.arrests = career.arrests + 1
+    local good = t.wanted or (pd.searched and t.find ~= "nothing")
+    earn(good and 25 or 5, 0)
+    if not good then toast("No grounds for an arrest were found: a complaint may follow.", "Arrest", RED) end
+    note("Pedestrian arrested: " .. pd.who.name)
+    into_my_car(pd.id, pd.who.name)
+    S.ped, S.ask = nil, false
+  elseif what == "go" then
+    if t.wanted and pd.identified then toast("You let a wanted person go.", "Pedestrian", RED) end
+    earn((pd.identified or pd.searched) and 3 or 1, 0)
+    ped_release("checked")
+  end
+end
+
 local function order_out()
   local st = S.stop
   if not st or st.out then return end
@@ -1251,6 +1339,7 @@ local function set_duty(on)
     if S.backup then backup_off("end of shift") end
     if S.chase then omsi.traffic.clear_goal(S.chase.id); S.chase = nil end
     if S.priority then set_priority(false) end
+    if S.ped then ped_release("off duty") end
     if S.prisoners and #S.prisoners > 0 then
       note("Prisoners handed to a transport van: " .. #S.prisoners)
       S.prisoners = nil
@@ -1505,6 +1594,35 @@ local function panel()
       add(btn("release", "Release", "directions_car", nil, settings.key_release))
     end
 
+    if S.ped then
+      local pd = S.ped
+      local rows = {
+        { type = "text", text = "Pedestrian stopped" .. (pd.identified and (": " .. pd.who.name) or ""), weight = "bold" },
+        small(talk.mood_text(pd.truth), "#FFFFFF"),
+      }
+      for i = math.max(1, #pd.talk - 3), #pd.talk do
+        local e = pd.talk[i]
+        local lie = (e.claim == "clean" and pd.searched and pd.truth.find ~= "nothing")
+          or (e.claim == "no_id" and pd.identified and not pd.truth.no_id)
+        rows[#rows + 1] = { type = "text", text = "\"" .. e.a .. "\"" .. (lie and "  - a lie!" or ""), size = 12,
+          color = lie and RED or "#D8E2F5" }
+      end
+      add({ type = "box", color = BLUE, children = rows })
+      add({ type = "row", children = {
+        { type = "button", id = "ped_ask", text = S.ask and "Close questions" or "Ask a question", icon = "forum", grow = true },
+        { type = "button", id = "ped_id", text = pd.identified and "ID checked" or "Check ID", icon = "badge", grow = true },
+      } })
+      if S.ask then
+        for _, q in ipairs(talk.PED_QUESTIONS) do
+          if not (pd.asked and pd.asked[q.id]) then add({ type = "button", id = "pedq_" .. q.id, text = q.text }) end
+        end
+      end
+      add({ type = "row", children = {
+        { type = "button", id = "ped_search", text = pd.searched and "Searched" or "Search", icon = "back_hand", grow = true },
+        { type = "button", id = "ped_arrest", text = "Arrest", icon = "gavel", grow = true },
+        { type = "button", id = "ped_go", text = "Let go", icon = "directions_walk", grow = true },
+      } })
+    end
     if S.prisoners and #S.prisoners > 0 and S.station then
       local x, y = me()
       add({ type = "box", color = BLUE, children = {
@@ -1600,6 +1718,19 @@ omsi.on("ui_click", function(p, el)
   elseif el == "accept" then accept()
   elseif el == "decline" then decline()
   elseif el == "force" then force_call()
+  elseif el == "ped_ask" then S.ask = not S.ask
+  elseif el == "ped_id" then ped_action("id")
+  elseif el == "ped_search" then ped_action("search")
+  elseif el == "ped_arrest" then ped_action("arrest")
+  elseif el == "ped_go" then ped_action("go")
+  elseif el:sub(1, 5) == "pedq_" and S.ped then
+    local pd, q = S.ped, el:sub(6)
+    pd.asked = pd.asked or {}
+    if not pd.asked[q] then
+      pd.asked[q] = true
+      local a, claim = talk.answer_ped(pd.truth, q)
+      pd.talk[#pd.talk + 1] = { q = q, a = a, claim = claim }
+    end
   elseif el == "pick" then S.pick = not S.pick
   elseif el:sub(1, 6) == "force_" then
     for _, k in ipairs(KINDS) do
@@ -1779,6 +1910,16 @@ local function tick()
   services_tick()
   units_tick()
   escorts_tick()
+  if S.ped then
+    local x, y = me()
+    local p = omsi.people.get and omsi.people.get(S.ped.id)
+    if not p then
+      S.ped, S.ask = nil, false
+    elseif x and p.x and dist(x, y, p.x, p.y) > 30 then
+      toast("You walked away: the pedestrian goes on their way.", "Pedestrian")
+      ped_release("left")
+    end
+  end
   note_my_car()
   -- prisoners booked in at the station: stop there (in the car, nearly standing)
   if S.prisoners and #S.prisoners > 0 and S.station then
@@ -1836,6 +1977,7 @@ local function bind()
   on(settings.key_backup, function() if S.duty then backup_toggle() end end)
   on(settings.key_out, function() if S.duty then order_out() end end)
   on(settings.key_force, function() force_call() end)
+  on(settings.key_ped, function() if S.ped then ped_action("go") else stop_ped() end end)
 end
 bind()
 omsi.on("setting", function(key) if key:sub(1, 4) == "key_" then bind() end end)

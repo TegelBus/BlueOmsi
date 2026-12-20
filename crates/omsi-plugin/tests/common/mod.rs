@@ -479,7 +479,17 @@ impl PluginIo for Game {
                 stop: Some(13),
                 ..Default::default()
             },
+            // a pedestrian on the pavement by the police tests' stop
+            Person {
+                id: 3,
+                pos: [131.0, 48.0, 0.0],
+                state: "strolling",
+                ..Default::default()
+            },
         ]
+    }
+    fn people_walk_to(&mut self, id: i64, _to: [f64; 3]) -> bool {
+        id == 3
     }
     fn people_stops(&self) -> Vec<PaxStop> {
         vec![PaxStop {

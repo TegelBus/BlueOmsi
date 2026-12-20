@@ -143,4 +143,58 @@ function M.answer_person(c, p, q)
   return "..."
 end
 
+-------------------------------------------------------------------------------------------
+-- a pedestrian the officer stopped
+
+M.PED_QUESTIONS = {
+  { id = "where", text = "Where are you going?" },
+  { id = "id", text = "Do you have ID on you?" },
+  { id = "drink", text = "Have you been drinking?" },
+  { id = "pockets", text = "Anything on you I should know about?" },
+  { id = "why", text = "Why did you look away when you saw me?" },
+}
+
+-- What is true about a stopped pedestrian, drawn once.
+function M.pedestrian()
+  local finds = { "nothing", "nothing", "nothing", "nothing", "nothing", "nothing", "drugs", "knife", "stolen phone" }
+  local p = {
+    find = finds[math.random(#finds)],
+    wanted = math.random() < 0.06,
+    drunk = math.random() < 0.12,
+    no_id = math.random() < 0.1,
+  }
+  local hiding = p.find ~= "nothing" or p.wanted
+  p.mood = hiding and (math.random() < 0.7 and "nervous" or "hostile") or (math.random() < 0.7 and "calm" or "annoyed")
+  p.honest = math.random() < (hiding and 0.3 or 0.95)
+  return p
+end
+
+function M.answer_ped(p, q)
+  local hiding = p.find ~= "nothing" or p.wanted
+  if q == "where" then
+    if hiding then return pick({ "Nowhere. Just walking.", "Why? Is that illegal now?", "Home. I think." }) end
+    return pick({ "Home from work.", "To the bakery.", "To the bus stop.", "Meeting a friend for coffee.", "Walking the long way home." })
+  elseif q == "id" then
+    if p.no_id then return pick({ "I left it at home, sorry.", "No, I don't carry it." }) end
+    if p.wanted and not p.honest then return pick({ "No. Do I need it?", "Not on me." }), "no_id" end
+    return pick({ "Yes, here you go.", "Sure, one second." })
+  elseif q == "drink" then
+    if p.drunk then
+      if not p.honest then return pick({ "No! Just tired.", "Nothing, officer." }), "sober" end
+      return pick({ "A few beers with friends.", "Some wine. I'm walking, though!" })
+    end
+    return pick({ "No.", "No, nothing." }), "sober"
+  elseif q == "pockets" then
+    if p.find ~= "nothing" then
+      if not p.honest then return pick({ "No.", "Nothing. Can I go now?", "Just my keys." }), "clean" end
+      return "I've got a " .. p.find .. " on me."
+    end
+    return pick({ "My phone and my wallet.", "Just my keys.", "No, nothing." }), "clean"
+  elseif q == "why" then
+    if hiding then return pick({ "I didn't look away.", "I don't like the police, that's all.", "...No reason." }) end
+    return pick({ "Did I? I didn't notice you.", "I was looking at my phone." })
+  end
+  return "..."
+end
+
 return M

@@ -171,7 +171,7 @@ fn traffic_and_people() {
         assert(omsi.traffic.remove(7) and not omsi.traffic.remove(7) and omsi.traffic.clear() == 1)
         assert(omsi.traffic.light_ahead() == nil)
         local walking, waiting, riding = omsi.people.counts(); assert(walking == 20 and riding == 3)
-        assert(#omsi.people.list() == 2 and #omsi.people.list(10) == 1 and omsi.people.list(10)[1].state == "seated")
+        assert(#omsi.people.list() == 3 and #omsi.people.list(10) == 1 and omsi.people.list(10)[1].state == "seated")
         assert(omsi.people.stops()[1].waiting == 5 and omsi.people.waiting(13) == 5 and omsi.people.waiting(1) == 0)
         assert(omsi.people.density() == 1 and omsi.people.set_density(2))
         local others = omsi.others(1000); assert(#others == 0)
