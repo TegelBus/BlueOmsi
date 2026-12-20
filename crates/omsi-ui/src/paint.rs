@@ -144,9 +144,25 @@ pub enum Align {
     Right,
 }
 
-/// The outline of a rounded box (clockwise in screen space), `n` points per corner.
+/// The outline of a "rounded" box (clockwise in screen space). BlueOmsi cuts the corners
+/// instead of rounding them: the top left and bottom right corners at 45 degrees, the other
+/// two square (the launcher's chamfered panels). A circle (a box as wide as high, its radius
+/// half of that) stays round.
 pub fn rounded_outline(r: Rect, radius: f32) -> Vec<Vec2> {
     let rad = radius.min(r.w * 0.5).min(r.h * 0.5).max(0.0);
+    let circle = (r.w - r.h).abs() < 1.0 && rad >= r.w * 0.5 - 0.75;
+    if rad >= 0.5 && !circle {
+        // (the cut a little larger than the radius was: it reads as a shape of its own)
+        let c = (rad * 1.15).min(r.w * 0.5).min(r.h * 0.5);
+        return vec![
+            Vec2::new(r.x + c, r.y),
+            Vec2::new(r.right(), r.y),
+            Vec2::new(r.right(), r.bottom() - c),
+            Vec2::new(r.right() - c, r.bottom()),
+            Vec2::new(r.x, r.bottom()),
+            Vec2::new(r.x, r.y + c),
+        ];
+    }
     if rad < 0.5 {
         return vec![
             Vec2::new(r.x, r.y),

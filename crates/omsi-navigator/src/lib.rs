@@ -52,7 +52,7 @@ const BUS: Color = Color::rgba(226, 58, 52, 1.0);
 const TRAM: Color = Color::rgba(240, 190, 30, 1.0);
 
 /// The other players of a LAN session or server: an arrow the way they face, with their name.
-const PLAYER: Color = Color::rgba(190, 96, 255, 1.0);
+const PLAYER: Color = Color::rgba(235, 55, 70, 1.0);
 
 /// An aircraft of the timetable (Spandau's approaches into Tegel run as line `TXL` on the
 /// map's air paths): no vehicle of the streets, left off the maps.

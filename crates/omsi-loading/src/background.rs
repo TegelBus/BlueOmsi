@@ -1,5 +1,6 @@
 //! Loading-only backgrounds. Providers deliver validated decoded images to a bounded mailbox.
 
+#[allow(dead_code)] // (BlueOmsi does not show the openOMSI community photos)
 mod community;
 
 use image::{ImageFormat, ImageReader, Limits, RgbaImage};
@@ -205,10 +206,8 @@ impl Worker {
                 } else {
                     (LocalBackgroundProvider::of(map, false), Some(players()))
                 };
-                let mut embedded = EmbeddedBackgroundProvider::new();
-                let mut community = None;
+                let _ = (&cache, EmbeddedBackgroundProvider::new);
                 let mut using_local = false;
-                let mut using_community = false;
                 while requests.recv().is_ok() && !stop.load(Ordering::Relaxed) {
                     let mut next = local.next_image();
                     if next.is_none()
@@ -224,23 +223,8 @@ impl Worker {
                             using_local = true;
                             Some(image)
                         }
-                        None if !using_local => {
-                            let online_or_cached = root.as_deref().and_then(|root| {
-                                community
-                                    .get_or_insert_with(|| {
-                                        community::Community::new(root, cache.as_deref())
-                                    })
-                                    .next_image(&stop)
-                            });
-                            if online_or_cached.is_some() {
-                                using_community = true;
-                                online_or_cached
-                            } else if using_community {
-                                None
-                            } else {
-                                embedded.next_image()
-                            }
-                        }
+                        // (BlueOmsi: no bus photos from openOMSI's community, nor bundled
+                        // ones - the map's own pictures or the player's, else none)
                         None => None,
                     };
                     let exhausted = next.is_none();

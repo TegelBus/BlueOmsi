@@ -1,16 +1,17 @@
 //! The original translated loading tips, timed independently of rendering.
 use std::time::Duration;
 
-pub const LOADING_TIPS: [&str; 9] = [
-    "Shift+U puts the bus into service: the electrics, the engine and the lights in one go",
-    "F1 is the driver's seat, F2 the passengers' view, F3 outside the bus and F4 the free camera",
-    "Esc opens the menu: the options, the line and tour, saving and the photo mode",
-    "Shift+N switches the navigator between the map, the map with the next stops, and off",
-    "Insert shows the timetable of your trip",
-    "Shift+M opens the city map",
-    "P pauses the game; Alt+S saves the situation",
-    "Shift+Y shows the information bar: the time, the speed, the temperatures and the next stop",
-    "Alt+U hides the whole interface for a clear view; press it again to bring it back",
+pub const LOADING_TIPS: [&str; 10] = [
+    "Ctrl+D puts you on duty; dispatch sends the first call soon after",
+    "Ctrl+N forces a call right now, and the panel's list lets you pick one",
+    "Ctrl+S pulls over the car ahead of you; step out with Ctrl+Shift+G and walk to the window",
+    "Ask the driver questions: a lie turns red once the breath test or the search proves it",
+    "Ctrl+O orders the driver out of the car, so you can search and cuff them",
+    "Take a prisoner to the station on your navigator and stop there to book them in",
+    "Ctrl+Y switches lights and siren on; the traffic makes way for you",
+    "Ctrl+B calls for backup; it drives to you with lights and siren",
+    "Ctrl+L is the speed gun: aim at the car ahead and write a ticket from the book",
+    "Esc opens the menu: the options, saving and the photo mode",
 ];
 
 pub(super) struct Tips {
@@ -92,7 +93,7 @@ mod tests {
         let (lines, opacity) = tips.layout(Duration::from_secs(6), (1280, 720), 1000.0, measure);
         assert_eq!(lines[0], format!("translated {}", LOADING_TIPS[1]));
         assert_eq!(opacity, 0.0);
-        let (lines, _) = tips.layout(Duration::from_secs(55), (1280, 720), 1000.0, measure);
+        let (lines, _) = tips.layout(Duration::from_secs(6 * LOADING_TIPS.len() as u64 + 1), (1280, 720), 1000.0, measure);
         assert_eq!(lines[0], format!("translated {}", LOADING_TIPS[0]));
     }
 

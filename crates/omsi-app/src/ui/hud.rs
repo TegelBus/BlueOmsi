@@ -269,15 +269,16 @@ mod tests {
     fn the_cards_follow_the_navigator_look() {
         let dark = Hud::new(false);
         let light = Hud::new(true);
-        assert_eq!(dark.ink, [242, 242, 247, 255]);
-        assert_eq!(light.ink, [28, 28, 30, 255]);
-        assert_eq!(dark.card, [30, 30, 32, 240]);
-        assert_eq!(light.card[..3], [255, 255, 255]);
+        // (BlueOmsi: one control-room look for both)
+        assert_eq!(dark.ink, [238, 243, 255, 255]);
+        assert_eq!(light.ink, dark.ink);
+        assert_eq!(dark.card, [6, 10, 20, 240]);
+        assert_eq!(light.card, dark.card);
         assert_eq!(LATE, [255, 69, 58, 255]);
         assert_eq!(dark.shade(dark.ink, 0.0, 1.0), dark.card);
         assert_eq!(
             light.shade([0, 0, 0, 255], 0.5, 0.5)[..],
-            [128, 128, 128, 120]
+            [3, 5, 10, 120]
         );
         assert_eq!(delay_color(120.0), LATE);
         assert_eq!(delay_color(-120.0), EARLY);

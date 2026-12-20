@@ -73,8 +73,14 @@ fn rounded_mask(p: vec2<f32>) -> f32 {
     let hi = u.clip.zw;
     let c = (lo + hi) * 0.5;
     let half = (hi - lo) * 0.5;
-    let q = abs(p - c) - half + vec2<f32>(r);
-    let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+    // (BlueOmsi: the top left and bottom right corners cut at 45 degrees, the others square)
+    let rel = p - c;
+    let q = abs(rel) - half;
+    var d = max(q.x, q.y);
+    if (r > 0.5 && rel.x * rel.y > 0.0) {
+        let cut = min(r * 1.15, min(half.x, half.y));
+        d = max(d, (q.x + q.y + cut) * 0.70710678);
+    }
     return clamp(0.5 - d, 0.0, 1.0);
 }
 

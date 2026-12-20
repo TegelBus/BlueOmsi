@@ -1,8 +1,11 @@
-//! Inter, the interface font (SIL Open Font Licence 1.1), in several weights of its variable font.
+//! Saira, BlueOmsi's interface font (SIL Open Font Licence 1.1, `assets/fonts/Saira-OFL.txt`),
+//! in several weights and widths of its variable font; Inter (same licence) is kept for the
+//! letters Saira has not (Greek, Cyrillic).
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont, VariableFont};
 
 const INTER: &[u8] = include_bytes!("../../../assets/fonts/InterVariable.ttf");
+const SAIRA: &[u8] = include_bytes!("../../../assets/fonts/SairaVariable.ttf");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Weight {
@@ -252,10 +255,28 @@ pub fn needs_fallback(main: &impl Font, c: char) -> bool {
 
 /// The font that draws `c`: Inter (`main`), else the first system font that has it.
 fn font_for<'a>(main: &'a FontVec, c: char) -> &'a FontVec {
+    if main.glyph_id(c).0 == 0 && c != ' ' {
+        // (Saira has not every letter: Inter, the earlier interface font, draws Greek and
+        // Cyrillic and the rest of what it has)
+        let inter = inter();
+        if inter.glyph_id(c).0 != 0 {
+            return inter;
+        }
+    }
     if !needs_fallback(main, c) {
         return main;
     }
     fallback_font(c).unwrap_or(main)
+}
+
+/// Inter, for the letters Saira has not.
+pub fn inter() -> &'static FontVec {
+    static F: std::sync::OnceLock<FontVec> = std::sync::OnceLock::new();
+    F.get_or_init(|| {
+        let mut f = FontVec::try_from_vec(INTER.to_vec()).expect("Inter");
+        f.set_variation(b"wght", 500.0);
+        f
+    })
 }
 
 impl Default for Fonts {
@@ -269,8 +290,11 @@ impl Fonts {
         let faces = Weight::ALL
             .iter()
             .filter_map(|&w| {
-                let mut f = FontVec::try_from_vec(INTER.to_vec()).ok()?;
+                let mut f = FontVec::try_from_vec(SAIRA.to_vec()).ok()?;
                 f.set_variation(b"wght", w.wght());
+                // (a little narrower than Saira's own width: the screens were laid out for
+                // Inter, and the condensed weight narrower still)
+                f.set_variation(b"wdth", if w == Weight::Condensed { 76.0 } else { 90.0 });
                 Some((w, f))
             })
             .collect();

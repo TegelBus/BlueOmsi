@@ -16,9 +16,9 @@ const PANEL_REACH: f64 = 640.0;
 const PANEL_MODELS: usize = 30_000;
 
 /// The card behind the next turn (dark in both looks, as a car's guidance banner is).
-const BANNER: Color = Color::rgba(28, 30, 33, 0.95);
+const BANNER: Color = Color::rgba(8, 13, 26, 0.95);
 const BANNER_TEXT: Color = Color::rgba(255, 255, 255, 1.0);
-const BANNER_DIM: Color = Color::rgba(205, 208, 214, 1.0);
+const BANNER_DIM: Color = Color::rgba(150, 168, 205, 1.0);
 
 /// The vertices with their depth turned on (drawn in the depth-tested layer, so that houses
 /// hide them), and a faint copy of them drawn through the houses.

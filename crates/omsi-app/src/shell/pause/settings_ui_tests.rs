@@ -284,7 +284,7 @@ fn pause_nested_write_preview() {
     omsi_ui::i18n::set_lookup(|lang, text| {
         crate::_rust_i18n_try_translate(lang, text).map(|value| value.into_owned())
     });
-    omsi_ui::i18n::set_language("zh-tw");
+    omsi_ui::i18n::set_language(&std::env::var("OPENOMSI_PREVIEW_LANG").unwrap_or_else(|_| "zh-tw".into()));
     let out = std::path::PathBuf::from(
         std::env::var_os("OPENOMSI_PAUSE_PREVIEW").expect("set preview directory"),
     );
@@ -429,7 +429,7 @@ fn pause_section_markers_write_preview() {
     omsi_ui::i18n::set_lookup(|lang, text| {
         crate::_rust_i18n_try_translate(lang, text).map(|value| value.into_owned())
     });
-    omsi_ui::i18n::set_language("zh-tw");
+    omsi_ui::i18n::set_language(&std::env::var("OPENOMSI_PREVIEW_LANG").unwrap_or_else(|_| "zh-tw".into()));
     let row = |name: &str, kind: char, value: &str, desc: &str| {
         format!(
             "{}\u{1f}{kind}\u{1f}{value}\u{1f}{}\u{1f}0.5",
@@ -798,7 +798,7 @@ fn render_pause_date_calendar_preview() {
     omsi_ui::i18n::set_lookup(|lang, text| {
         crate::_rust_i18n_try_translate(lang, text).map(|value| value.into_owned())
     });
-    omsi_ui::i18n::set_language("zh-tw");
+    omsi_ui::i18n::set_language(&std::env::var("OPENOMSI_PREVIEW_LANG").unwrap_or_else(|_| "zh-tw".into()));
     let out = std::path::PathBuf::from(
         std::env::var_os("OPENOMSI_PAUSE_PREVIEW").expect("set preview directory"),
     );

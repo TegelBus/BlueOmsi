@@ -11,6 +11,17 @@ release workflow turns that heading into the version number and starts a new, em
 
 ## Unreleased
 
+### New look
+
+- **A new face for the game**: the screens in the game use BlueOmsi's own font (Saira, sharp
+  and sporty) instead of openOMSI's, and every panel, button and card has its top left and
+  bottom right corners cut off, like the launcher.
+- **The navigator is a control-room map**: dark blue land, slate blue roads with a bright edge,
+  dark houses and a bright blue route; you are the red arrow.
+- **A new loading screen**: the BLUEOMSI name large, a flashing light bar along the top, the
+  briefing (police tips instead of bus tips), the status and a progress bar in segments. The
+  bus photos from openOMSI's community are gone; the map's own pictures, in blue, or none.
+
 ### Fixes
 
 - **The navigator always finds a route**, whatever vehicle you drive and on every map: where
