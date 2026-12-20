@@ -11,6 +11,8 @@ release workflow turns that heading into the version number and starts a new, em
 
 ## Unreleased
 
+## 1.0.5
+
 ### New look
 
 - **A new face for the game**: the screens in the game use BlueOmsi's own font (Saira, sharp
