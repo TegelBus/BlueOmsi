@@ -11,6 +11,8 @@ release workflow turns that heading into the version number and starts a new, em
 
 ## Unreleased
 
+## 1.0.7
+
 ### New
 
 - **Stop pedestrians**: on foot and on duty, walk up to somebody and press **Ctrl+H**. They
