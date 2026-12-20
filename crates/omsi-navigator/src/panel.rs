@@ -499,7 +499,7 @@ impl Navigator {
         let mut route_count = 0;
         let history = look.show_history && self.destination.is_none();
         let history_slot = usize::from(history);
-        let route_net = global.as_deref().or(f.traffic.map(|t| &t.net));
+        let route_net = self.route_net(global.as_deref(), f.traffic.map(|t| &t.net));
         if let (Some(rn), true) = (route_net, !self.route.lanes.is_empty()) {
             let first = self
                 .route

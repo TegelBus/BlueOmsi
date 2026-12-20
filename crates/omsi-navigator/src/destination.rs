@@ -167,14 +167,18 @@ impl Navigator {
 
     fn follow_active_destination(&mut self, f: &NavFrame) {
         let global = self.global.clone();
-        let Some(net) = global.as_deref().or(f.traffic.map(|t| &t.net)) else {
+        let traffic = f.traffic.map(|t| &t.net);
+        let Some(net) = self.route_net(global.as_deref(), traffic) else {
             return;
         };
         // (the vehicle at the height of the road network: see `route::on_net`)
         let bus = route::on_net(net, f.bus);
         let d = self.destination.as_mut().expect("destination navigation");
         let r = &mut self.route;
-        let network = (self.global_version, net.lanes.len());
+        let network = (
+            self.global_version + if self.route_traffic { 1 << 40 } else { 0 },
+            net.lanes.len(),
+        );
         if d.network != Some(network) {
             d.path = None;
             d.status = DestinationStatus::Pending;
@@ -232,7 +236,30 @@ impl Navigator {
         }
         if (d.path.is_none() || r.off_for > OFF_ROUTE_AFTER) && d.retry_in <= 0.0 {
             d.retry_in = REROUTE_EVERY * 2.0;
-            d.path = route_to_destination(net, bus, f.heading, d.at);
+            // the map's own network first; where it has no way (a map whose road network
+            // is in pieces), the traffic's, which the AI drives on
+            let mut on = net;
+            let mut path = None;
+            let mut via_traffic = false;
+            for (cand, is_traffic) in [(global.as_deref(), false), (traffic, true)] {
+                let Some(c) = cand else { continue };
+                path = route_to_destination(c, f.bus, f.heading, d.at);
+                if path.is_some() {
+                    on = c;
+                    via_traffic = is_traffic && global.is_some();
+                    break;
+                }
+            }
+            if via_traffic != self.route_traffic {
+                self.route_traffic = via_traffic;
+                d.network = Some((
+                    self.global_version + if via_traffic { 1 << 40 } else { 0 },
+                    on.lanes.len(),
+                ));
+            }
+            let net = on;
+            let bus = route::on_net(net, f.bus);
+            d.path = path;
             d.status = if d.path.is_some() {
                 DestinationStatus::Navigating
             } else {

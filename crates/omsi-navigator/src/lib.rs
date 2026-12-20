@@ -397,6 +397,9 @@ pub struct Navigator {
     /// start, see `World::navigation_map`): routes, roads and stops beyond the loaded
     /// tiles. Its version changes when it arrives.
     global: Option<std::sync::Arc<Network>>,
+    /// The route is on the traffic's network, not the map's (BlueOmsi: a map whose own road
+    /// network is in pieces where the traffic's is whole - Aachen - still gets a route).
+    route_traffic: bool,
     stop_pos: std::sync::Arc<HashMap<i64, DVec3>>,
     /// Street names of the map's lanes (from its street name signs).
     streets: Option<std::sync::Arc<Streets>>,
@@ -656,6 +659,7 @@ impl Navigator {
             target_retry_after: None,
             own_net: None,
             global: None,
+            route_traffic: false,
             stop_pos: Default::default(),
             streets: None,
             building: None,
@@ -851,6 +855,20 @@ impl Navigator {
     /// The places of every object on the map (stops beyond the loaded tiles), once read.
     pub fn places(&self) -> Option<&HashMap<i64, DVec3>> {
         self.global.as_ref().map(|_| &*self.stop_pos)
+    }
+
+    /// The network the route is on: the map's, or the traffic's when the route had to be
+    /// found there.
+    pub(crate) fn route_net<'a>(
+        &self,
+        global: Option<&'a Network>,
+        traffic: Option<&'a Network>,
+    ) -> Option<&'a Network> {
+        if self.route_traffic {
+            traffic.or(global)
+        } else {
+            global.or(traffic)
+        }
     }
 
     /// The whole map's network, once read.
@@ -1139,7 +1157,7 @@ impl Navigator {
         if self.dist_t <= 0.0 || self.first {
             self.dist_t = 0.4;
             let global = self.global.clone();
-            let net = global.as_deref().or(f.traffic.map(|t| &t.net));
+            let net = self.route_net(global.as_deref(), f.traffic.map(|t| &t.net));
             self.next_dist = match (f.stops.first(), net) {
                 (Some(s), Some(n)) if !self.route.lanes.is_empty() => self
                     .route_distance(n, s.position)

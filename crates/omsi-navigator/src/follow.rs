@@ -7,6 +7,13 @@ use super::*;
 impl Navigator {
     /// Where the bus is along the route, and a way back when it left it.
     pub(super) fn follow(&mut self, f: &NavFrame) {
+        if self.route_traffic {
+            self.route_traffic = false;
+            self.route = Route {
+                version: self.route.version + 1,
+                ..Default::default()
+            };
+        }
         let global = self.global.clone();
         let Some(net) = global.as_deref().or(f.traffic.map(|t| &t.net)) else {
             return;

@@ -11,6 +11,13 @@ release workflow turns that heading into the version number and starts a new, em
 
 ## Unreleased
 
+### Fixes
+
+- **Navigator on Aachen (and maps like it)**: where the map's own road network has no way to
+  the destination (on Aachen it is in pieces: thousands of roads end without joining the
+  next), the route is now found on the network the traffic drives on, which is whole. Calls,
+  the station and points tapped on the map get a route again.
+
 ## 1.0.6
 
 ### Fixes

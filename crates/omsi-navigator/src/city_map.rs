@@ -107,7 +107,7 @@ impl Navigator {
             return out;
         }
         let global = self.global.clone();
-        let Some(net) = global.as_deref().or(traffic) else {
+        let Some(net) = self.route_net(global.as_deref(), traffic) else {
             return out;
         };
         let r = &self.route;
@@ -904,7 +904,8 @@ impl Navigator {
             .map(|g| g.anchor)
             .unwrap_or(self.city.center);
         let rel = |q: DVec3| Vec3::new((q.x - anchor.x) as f32, (q.y - anchor.y) as f32, 0.0);
-        let route_verts = self.city_route(net, f, anchor, s, &pal).map(|p| p.verts);
+        let rnet = self.route_net(global.as_deref(), f.traffic.map(|t| &t.net));
+        let route_verts = self.city_route(rnet, f, anchor, s, &pal).map(|p| p.verts);
         // the ways of the ticked lines (buffer 18)
         let ln_verts = self.lines_mesh(anchor, w, h, s);
         let ln_n = self.lines_mesh_len();

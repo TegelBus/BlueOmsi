@@ -108,7 +108,8 @@ impl Navigator {
     }
 
     fn plan_waypoint_paths(&mut self, f: &NavFrame) {
-        let Some(net) = self.global.as_deref().or(f.traffic.map(|t| &t.net)) else {
+        let global = self.global.clone();
+        let Some(net) = self.route_net(global.as_deref(), f.traffic.map(|t| &t.net)) else {
             return;
         };
         let mut previous = self.destination.as_ref().and_then(|d| d.path.as_ref());
