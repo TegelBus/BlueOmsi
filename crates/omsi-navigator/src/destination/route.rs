@@ -25,7 +25,21 @@ impl PartialOrd for Node {
     }
 }
 
+/// The way to a point on the map: along the roads as they are linked, and where that finds
+/// none (a map whose roads do not quite meet at a junction, a pin behind a car on a one-way
+/// street, a car on a road the strict search does not start from) a more forgiving search
+/// that turns round and steps over small gaps between roads, so that a route is set whatever
+/// the vehicle and wherever on the map it stands.
 pub(crate) fn route_to_destination(
+    net: &Network,
+    bus: DVec3,
+    heading: f64,
+    at: DVec2,
+) -> Option<DestinationPath> {
+    route_strict(net, bus, heading, at).or_else(|| route_forgiving(net, bus, heading, at))
+}
+
+fn route_strict(
     net: &Network,
     bus: DVec3,
     heading: f64,
@@ -170,6 +184,157 @@ pub(crate) fn route_to_destination(
             .map(|p| p.0)
             .unwrap_or(start_s),
         lanes: keep,
+        end_s,
+        end: net.lanes[end_lane].at(end_s).0,
+    })
+}
+
+/// Roads whose start is this close to where another ends count as joined (m).
+const GAP: f64 = 14.0;
+/// What turning round costs, and stepping over a gap (s).
+const TURN_ROUND: f32 = 25.0;
+const STEP_OVER: f32 = 4.0;
+
+/// The forgiving search: from any street near the vehicle (turning round costs a little), to
+/// the street nearest the pin within 600 m, along linked roads and over small gaps.
+fn route_forgiving(
+    net: &Network,
+    bus: DVec3,
+    heading: f64,
+    at: DVec2,
+) -> Option<DestinationPath> {
+    if !at.is_finite() || !bus.is_finite() || !heading.is_finite() {
+        return None;
+    }
+    let street = |i: usize| net.lanes.get(i).is_some_and(|l| l.kind == LaneKind::Street);
+    // the goals: the nearest street to the pin, and the others about as near
+    let mut goals: HashMap<usize, (f32, f64)> = lanes_near(net, at, 600.0)
+        .into_iter()
+        .filter(|&i| street(i))
+        .filter_map(|i| {
+            let l = &net.lanes[i];
+            let (s, _) = l.nearest_point(at.extend(l.start().z))?;
+            let d = (l.at(s).0.truncate() - at).length();
+            (d <= 600.0).then_some((i, (s, d)))
+        })
+        .collect();
+    let nearest = goals.values().map(|g| g.1).min_by(f64::total_cmp)?;
+    goals.retain(|_, g| g.1 <= nearest + 15.0);
+    // the starts: every street near the vehicle, the way it faces or not
+    let mut starts: Vec<(usize, f32, f32)> = Vec::new();
+    for radius in [40.0, 120.0, 300.0] {
+        starts = lanes_near(net, bus.truncate(), radius)
+            .into_iter()
+            .filter(|&i| street(i))
+            .filter_map(|i| {
+                let l = &net.lanes[i];
+                let (s, d) = l.nearest_point(bus)?;
+                if d > radius {
+                    return None;
+                }
+                let turn = angle_diff(heading, l.at(s).1 as f64).abs() > 100.0;
+                Some((i, s, d as f32 * 0.2 + if turn { TURN_ROUND } else { 0.0 }))
+            })
+            .collect();
+        if !starts.is_empty() {
+            break;
+        }
+    }
+    if starts.is_empty() {
+        return None;
+    }
+    // states: entering lane `i` at `s`; the starts first, then each lane from its start
+    struct State {
+        lane: usize,
+        s: f32,
+        cost: f32,
+        parent: Option<usize>,
+    }
+    let mut states: Vec<State> = Vec::new();
+    let mut entered: HashMap<usize, usize> = HashMap::new();
+    let mut heap = BinaryHeap::new();
+    for &(i, s, c) in &starts {
+        states.push(State { lane: i, s, cost: c, parent: None });
+        heap.push(Node(c, states.len() - 1));
+    }
+    let mut best: Option<(f32, usize, f32)> = None;
+    let mut done = 0usize;
+    while let Some(Node(cost, k)) = heap.pop() {
+        if cost > states[k].cost + 1e-3 {
+            continue;
+        }
+        if best.is_some_and(|b| cost > b.0) {
+            break;
+        }
+        done += 1;
+        if done > 400_000 {
+            break;
+        }
+        let (i, from) = (states[k].lane, states[k].s);
+        let lane = &net.lanes[i];
+        let time_per_m = lane_time(lane) / lane.length().max(0.5);
+        if let Some(&(s, _)) = goals.get(&i) {
+            if s + 0.1 >= from {
+                let total = cost + (s - from).max(0.0) * time_per_m;
+                if best.is_none_or(|b| total < b.0) {
+                    best = Some((total, k, s));
+                }
+            }
+        }
+        let through = cost + (lane.length() - from).max(0.0) * time_per_m;
+        let mut go = |j: usize, c: f32, states: &mut Vec<State>, heap: &mut BinaryHeap<Node>| {
+            if !street(j) || j == i {
+                return;
+            }
+            match entered.get(&j) {
+                Some(&e) if states[e].cost <= c => {}
+                Some(&e) => {
+                    states[e].cost = c;
+                    states[e].parent = Some(k);
+                    heap.push(Node(c, e));
+                }
+                None => {
+                    states.push(State { lane: j, s: 0.0, cost: c, parent: Some(k) });
+                    entered.insert(j, states.len() - 1);
+                    heap.push(Node(c, states.len() - 1));
+                }
+            }
+        };
+        for &j in &lane.next {
+            go(j, through, &mut states, &mut heap);
+        }
+        for j in [lane.left, lane.right].into_iter().flatten() {
+            go(j, cost + 4.0, &mut states, &mut heap);
+        }
+        // over a small gap to a road that starts near where this one ends
+        let end = lane.at(lane.length()).0;
+        let h = lane.at(lane.length()).1 as f64;
+        for j in lanes_near(net, end.truncate(), GAP) {
+            if j == i || lane.next.contains(&j) || !street(j) {
+                continue;
+            }
+            let o = &net.lanes[j];
+            let (sp, sh) = o.at(0.0);
+            if (sp - end).truncate().length() <= GAP && angle_diff(h, sh as f64).abs() < 75.0 {
+                go(j, through + STEP_OVER, &mut states, &mut heap);
+            }
+        }
+    }
+    let (_, mut k, end_s) = best?;
+    let end_lane = states[k].lane;
+    let mut lanes = vec![];
+    loop {
+        lanes.push(states[k].lane);
+        match states[k].parent {
+            Some(p) => k = p,
+            None => break,
+        }
+    }
+    lanes.reverse();
+    let start_s = states[k].s;
+    Some(DestinationPath {
+        lanes,
+        start_s,
         end_s,
         end: net.lanes[end_lane].at(end_s).0,
     })

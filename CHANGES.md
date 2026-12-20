@@ -11,6 +11,14 @@ release workflow turns that heading into the version number and starts a new, em
 
 ## Unreleased
 
+### Fixes
+
+- **The navigator always finds a route**, whatever vehicle you drive and on every map: where
+  the strict search finds no way (roads on the map that do not quite meet at a junction, a
+  destination behind you on a one-way street), a second, more forgiving search turns round
+  and steps over small gaps between roads. Calls, the station and points you tap on the map
+  all get a route again.
+
 ## 1.0.4
 
 ### New

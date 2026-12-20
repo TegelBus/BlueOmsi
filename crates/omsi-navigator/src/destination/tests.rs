@@ -79,11 +79,38 @@ fn destination_behind_can_be_reached_by_a_directed_loop() {
 
 #[test]
 fn destination_disconnected_roads_do_not_make_a_fake_route() {
+    // (a road 60 m on from where the other ends is not the same road)
+    let mut n = Network {
+        lanes: vec![road((0.0, 0.0), (0.0, 100.0)), road((0.0, 160.0), (0.0, 260.0))],
+        ..Default::default()
+    };
+    n.build_grid();
+    assert!(
+        route_to_destination(&n, DVec3::new(0.0, 10.0, 0.0), 0.0, DVec2::new(0.0, 230.0)).is_none()
+    );
+}
+
+#[test]
+fn destination_over_a_small_gap_where_the_map_did_not_link_the_roads() {
+    // (BlueOmsi: a map whose roads do not quite meet still gives a route)
     let mut n = network();
     n.lanes[0].next.clear();
-    assert!(
-        route_to_destination(&n, DVec3::new(0.0, 10.0, 0.0), 0.0, DVec2::new(0.0, 190.0)).is_none()
-    );
+    let p =
+        route_to_destination(&n, DVec3::new(0.0, 10.0, 0.0), 0.0, DVec2::new(0.0, 190.0)).unwrap();
+    assert_eq!(p.lanes, vec![0, 1]);
+}
+
+#[test]
+fn destination_behind_on_a_one_way_road_turns_round_onto_the_other_way() {
+    // (a pin behind the car: back along the road the other way)
+    let mut n = Network {
+        lanes: vec![road((0.0, 0.0), (0.0, 200.0)), road((3.0, 200.0), (3.0, 0.0))],
+        ..Default::default()
+    };
+    n.build_grid();
+    let p =
+        route_to_destination(&n, DVec3::new(0.0, 150.0, 0.0), 0.0, DVec2::new(3.0, 40.0)).unwrap();
+    assert_eq!(p.lanes, vec![1]);
 }
 
 #[test]
