@@ -5168,6 +5168,53 @@
       "permission": null
     },
     {
+      "name": "traffic.unwreck",
+      "group": "traffic",
+      "since": "0.2.22",
+      "doc": "A car crashed by `traffic.wreck` drives on again, its hazards off; `false` when it was not crashed.",
+      "params": [
+        {
+          "name": "id",
+          "type": "integer",
+          "optional": false
+        }
+      ],
+      "returns": "boolean",
+      "multi": false,
+      "permission": "traffic_write"
+    },
+    {
+      "name": "traffic.wreck",
+      "group": "traffic",
+      "since": "0.2.22",
+      "doc": "AI car `id` crashes, as when the player hits it: it slides by `push` `{x, y}` (m/s, x east, y north), turns at `spin` deg/s, takes a dent from a blow at `speed` km/h, puts its hazards on and stands where it ends up until `traffic.unwreck` or `traffic.remove`. A staged collision. `false` for no such car, a bus or a train.",
+      "params": [
+        {
+          "name": "id",
+          "type": "integer",
+          "optional": false
+        },
+        {
+          "name": "push",
+          "type": "table",
+          "optional": false
+        },
+        {
+          "name": "spin",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "speed",
+          "type": "number",
+          "optional": true
+        }
+      ],
+      "returns": "boolean",
+      "multi": false,
+      "permission": "traffic_write"
+    },
+    {
       "name": "trigger",
       "group": "vehicle",
       "since": "0.1.5",

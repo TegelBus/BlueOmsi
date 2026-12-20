@@ -416,7 +416,7 @@ local KINDS = {
   {
     id = "collision", title = "Traffic collision", prio = 1, weight = 3,
     text = "Collision between two vehicles, %s. Possible injuries.",
-    stage = function(c) c.cars = { { offset = 0 }, { offset = 7 } }; c.triangles = true; c.blue = true end,
+    stage = function(c) c.cars = { { offset = 0 }, { offset = 7 } }; c.crash = true; c.triangles = true; c.blue = true end,
     statements = 2,
     outcomes = { { id = "report_filed", text = "Official report filed", pay = 60, points = 15 },
                  { id = "appointment", text = "Accident form, settled between parties", pay = 35, points = 12 },
@@ -473,7 +473,7 @@ local KINDS = {
   {
     id = "injury", title = "Injury collision", prio = 1, weight = 1,
     text = "Collision with injuries, %s. Ambulance requested.",
-    stage = function(c) c.cars = { { offset = 0 }, { offset = 6 } }; c.triangles = true; c.blue = true; c.ambulance = true end,
+    stage = function(c) c.cars = { { offset = 0 }, { offset = 6 } }; c.crash = true; c.triangles = true; c.blue = true; c.ambulance = true end,
     statements = 2,
     outcomes = { { id = "report_filed", text = "Official report filed, injured taken to hospital", pay = 80, points = 20, tow = true } },
   },
@@ -650,7 +650,8 @@ local function clear_call(c)
   if not c then return end
   for _, id in ipairs(c.spawned) do
     if HAS_STOP then omsi.traffic.release(id) end
-    if c.kind.id == "collision" or c.kind.id == "breakdown" then omsi.traffic.remove(id) end
+    -- (crashed cars cannot drive on: they go, as do a collision's and a breakdown's)
+    if c.crash or c.kind.id == "collision" or c.kind.id == "breakdown" then omsi.traffic.remove(id) end
   end
   props.clear("call" .. c.no)
   -- the people of the call (they stay until taken away: not those led off or walking away)
@@ -719,11 +720,38 @@ end
 local function stage(c)
   c.staged = true
   local z = omsi.map.ground(c.x, c.y) or 0
-  for _, car in ipairs(c.cars or {}) do
-    local id = omsi.traffic.spawn({ x = c.x, y = c.y + (car.offset or 0), z = z }, { speed = 0 })
+  local first
+  for k, car in ipairs(c.cars or {}) do
+    -- the second car just behind the first, on its road (a collision: the one ran into the other)
+    local sx, sy = c.x, c.y + (car.offset or 0)
+    if k > 1 and first then
+      sx, sy = props.offset(first.x, first.y, first.heading or 0, 0, -(car.offset or 6) + (c.crash and 1.5 or 0))
+    end
+    local id = omsi.traffic.spawn({ x = sx, y = sy, z = omsi.map.ground(sx, sy) or z }, { speed = 0 })
     if id then
       c.spawned[#c.spawned + 1] = id
-      if HAS_STOP then omsi.traffic.pull_over(id) end
+      if k == 1 then first = omsi.traffic.get(id) end
+      if c.crash and omsi.traffic.wreck then
+        -- knocked off the road at an angle, dented, hazards on (the second one later: it is
+        -- placed behind the first once that one stands)
+        if k == 1 then
+          local h = math.rad(first and first.heading or 0)
+          local side = math.random() < 0.5 and -1 or 1
+          omsi.traffic.wreck(id, { x = math.sin(h) * 2.5 + math.cos(h) * side * 2.0, y = math.cos(h) * 2.5 - math.sin(h) * side * 2.0 },
+            side * (35 + math.random() * 40), 35)
+        else
+          local cid = id
+          omsi.after(0.5, function()
+            local car2 = omsi.traffic.get(cid)
+            local h = math.rad(car2 and car2.heading or 0)
+            local side = math.random() < 0.5 and -1 or 1
+            omsi.traffic.wreck(cid, { x = math.sin(h) * 1.5 + math.cos(h) * side * 1.2, y = math.cos(h) * 1.5 - math.sin(h) * side * 1.2 },
+              -side * (20 + math.random() * 30), 30)
+          end)
+        end
+      elseif HAS_STOP then
+        omsi.traffic.pull_over(id)
+      end
     end
   end
   if c.ambulance then

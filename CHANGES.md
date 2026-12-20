@@ -11,6 +11,18 @@ release workflow turns that heading into the version number and starts a new, em
 
 ## Unreleased
 
+### New
+
+- **Real crashes at collision calls**: the two cars of a collision or an injury collision now
+  stand where they crashed: knocked off the road at an angle, dented, hazards on. They stay
+  until the tow truck takes them or the call is closed.
+
+### Fixes
+
+- **People at calls stay on scene**: a witness, a suspect or a missing person was not put
+  down at all when the street was already full of pedestrians (the game's limit on people).
+  The police mod's people now always come, and stay until the call is over.
+
 ### Fixes
 
 - **Navigator on Aachen (and maps like it)**: where the map's own road network has no way to

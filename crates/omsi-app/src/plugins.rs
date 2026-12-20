@@ -1124,6 +1124,16 @@ impl PluginIo for Io<'_> {
             .and_then(|a| a.session.traffic.as_mut())
             .is_some_and(|t| t.drive_to(id, pos))
     }
+    fn traffic_wreck(&mut self, id: u64, push: [f64; 2], spin: f64, speed: f32) -> bool {
+        self.app_mut()
+            .and_then(|a| a.session.traffic.as_mut())
+            .is_some_and(|t| t.wreck(id, glam::DVec2::from_array(push), spin, speed))
+    }
+    fn traffic_unwreck(&mut self, id: u64) -> bool {
+        self.app_mut()
+            .and_then(|a| a.session.traffic.as_mut())
+            .is_some_and(|t| t.unwreck(id))
+    }
     fn traffic_flee(&mut self, id: u64, pos: [f64; 3]) -> bool {
         self.app_mut()
             .and_then(|a| a.session.traffic.as_mut())

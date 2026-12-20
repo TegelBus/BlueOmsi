@@ -375,6 +375,15 @@ pub trait PluginIo {
     fn traffic_drive_to(&mut self, _id: u64, _pos: [f64; 3]) -> bool {
         false
     }
+    /// AI car `id` crashed: knocked off its route by `push` (m/s), turning at `spin` deg/s,
+    /// dented by a blow at `speed` km/h, hazards on, standing until removed or unwrecked.
+    fn traffic_wreck(&mut self, _id: u64, _push: [f64; 2], _spin: f64, _speed: f32) -> bool {
+        false
+    }
+    /// A crashed car back on its route.
+    fn traffic_unwreck(&mut self, _id: u64) -> bool {
+        false
+    }
     /// AI car `id` flees from `pos` with priority (call again as `pos` moves).
     fn traffic_flee(&mut self, _id: u64, _pos: [f64; 3]) -> bool {
         false

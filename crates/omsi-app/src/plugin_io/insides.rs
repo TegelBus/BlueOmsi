@@ -310,7 +310,7 @@ pub(crate) fn people_spawn(
     };
     let i = h
         .sim
-        .spawn(&**data, glam::DVec3::from_array(pos), heading, state)?;
+        .spawn_held(&**data, glam::DVec3::from_array(pos), heading, state)?;
     // (a plugin's people stay until the plugin removes them: a driver told out of the car
     // vanished after ten seconds standing there)
     let id = h.sim.people.get(i)?.id;

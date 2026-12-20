@@ -415,6 +415,41 @@ pub static FNS: &[ApiFn] = &[
         }
     ),
     def!(
+        "traffic.wreck",
+        "traffic",
+        [p("id", "integer"), p("push", "table"), o("spin", "number"), o("speed", "number")],
+        "boolean",
+        "AI car `id` crashes, as when the player hits it: it slides by `push` `{x, y}` (m/s, x east, y north), turns at `spin` deg/s, takes a dent from a blow at `speed` km/h, puts its hazards on and stands where it ends up until `traffic.unwreck` or `traffic.remove`. A staged collision. `false` for no such car, a bus or a train.",
+        NEW,
+        TrafficWrite,
+        false,
+        |c, a| {
+            let id = a.int(0)? as u64;
+            let push = a.get(1);
+            let n = |i: usize, k: &str| push.items().get(i).or_else(|| push.get(k)).and_then(Value::as_f64);
+            let (Some(x), Some(y)) = (n(0, "x"), n(1, "y")) else {
+                return Err(ApiError("omsi.traffic.wreck: push is {x, y}".into()));
+            };
+            let spin = a.get(2).as_f64().unwrap_or(0.0);
+            let speed = a.get(3).as_f64().unwrap_or(0.0) as f32;
+            Ok::<_, ApiError>(c.io().traffic_wreck(id, [x, y], spin, speed))
+        }
+    ),
+    def!(
+        "traffic.unwreck",
+        "traffic",
+        [p("id", "integer")],
+        "boolean",
+        "A car crashed by `traffic.wreck` drives on again, its hazards off; `false` when it was not crashed.",
+        NEW,
+        TrafficWrite,
+        false,
+        |c, a| {
+            let id = a.int(0)? as u64;
+            Ok::<_, ApiError>(c.io().traffic_unwreck(id))
+        }
+    ),
+    def!(
         "traffic.clear_goal",
         "traffic",
         [p("id", "integer")],

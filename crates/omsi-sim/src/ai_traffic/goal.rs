@@ -112,6 +112,58 @@ impl TrafficSim {
         true
     }
 
+    /// Car `id` crashed (a plugin's accident: a police call's collision): knocked off its
+    /// route as when the player hits it - it slides `push` (m/s, x east, y north), turns
+    /// at `spin` deg/s, takes the dent of a blow at `speed` km/h on the side `push` comes
+    /// from, puts its hazards on and stands where it ends up until it is removed or
+    /// [`Self::unwreck`]ed. False for no such car, a bus, a train or a car that cannot move.
+    pub fn wreck(&mut self, id: u64, push: DVec2, spin: f64, speed: f32) -> bool {
+        let Some(car) = self.cars.iter_mut().find(|c| c.id == id) else {
+            return false;
+        };
+        if car.is_bus()
+            || car.is_rail()
+            || car.vehicle.ty.def.fixed
+            || car.body.kind != crate::ai_motion::MotionKind::Road
+        {
+            return false;
+        }
+        car.body.set_loose(true);
+        let mass = car.vehicle.physics.mass_kg.max(500.0);
+        let v = push.length() as f32;
+        if v > 0.0 {
+            // (as from a car as heavy as itself: half the blow's speed stays with it)
+            car.body.collision_impulse(push * 2.0, v, mass, mass);
+        }
+        car.body.spin(spin);
+        car.state.hazards = true;
+        car.state.speed = 0.0;
+        let s = (speed / 3.6).max(0.0);
+        if s > 0.0 {
+            // the dent: where the blow came from, at the body's edge
+            let local = car.vehicle.body_rotation().inverse();
+            let into = local.transform_vector3(glam::Vec3::new(push.x as f32, push.y as f32, 0.0));
+            let into = into.normalize_or_zero();
+            let point = -into * (car.half_width + 0.5) + glam::Vec3::new(0.0, 0.0, 0.7);
+            car.vehicle
+                .receive_dynamic_impact(point, into * s, s, 0.5 * mass * s * s);
+        }
+        true
+    }
+
+    /// A car [`Self::wreck`]ed back onto its route, its hazards off.
+    pub fn unwreck(&mut self, id: u64) -> bool {
+        let Some(car) = self.cars.iter_mut().find(|c| c.id == id) else {
+            return false;
+        };
+        if !car.body.is_loose() {
+            return false;
+        }
+        car.body.set_loose(false);
+        car.state.hazards = false;
+        true
+    }
+
     /// Car `id` flees from `from`: priority, and at every fork the way that leads furthest
     /// away. Called again as the pursuer moves.
     pub fn flee_from(&mut self, id: u64, from: DVec3) -> bool {

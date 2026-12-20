@@ -547,6 +547,23 @@ impl PeopleSim {
         self.spawn_as(world, position, heading, state, None)
     }
 
+    /// [`Self::spawn`] for a plugin's person (a driver told out, somebody at a call): made
+    /// room for like anybody, but made even when the pool is full of people in sight - one
+    /// over the cap rather than nobody where the story needs somebody - and held there.
+    pub fn spawn_held(
+        &mut self,
+        world: &dyn World,
+        position: DVec3,
+        heading: f64,
+        state: State,
+    ) -> Option<usize> {
+        let _ = self.pool_room();
+        let i = self.spawn_as(world, position, heading, state, None)?;
+        let id = self.people.get(i)?.id;
+        self.hold(id);
+        Some(i)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn spawn_as(
         &mut self,

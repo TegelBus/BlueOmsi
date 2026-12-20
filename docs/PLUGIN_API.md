@@ -1697,6 +1697,26 @@ Takes every car not running to a timetable off the road; how many went.
 
 *Since 0.2.22. Permission: `traffic_write`.*
 
+### omsi.traffic.unwreck
+
+`omsi.traffic.unwreck(id)` → boolean
+
+A car crashed by `traffic.wreck` drives on again, its hazards off; `false` when it was not crashed.
+
+Parameters: `id` integer.
+
+*Since unreleased. Permission: `traffic_write`.*
+
+### omsi.traffic.wreck
+
+`omsi.traffic.wreck(id, push, [spin], [speed])` → boolean
+
+AI car `id` crashes, as when the player hits it: it slides by `push` `{x, y}` (m/s, x east, y north), turns at `spin` deg/s, takes a dent from a blow at `speed` km/h, puts its hazards on and stands where it ends up until `traffic.unwreck` or `traffic.remove`. A staged collision. `false` for no such car, a bus or a train.
+
+Parameters: `id` integer; `push` table; `spin` number, optional; `speed` number, optional.
+
+*Since unreleased. Permission: `traffic_write`.*
+
 ### omsi.traffic.clear_goal
 
 `omsi.traffic.clear_goal(id)` → boolean

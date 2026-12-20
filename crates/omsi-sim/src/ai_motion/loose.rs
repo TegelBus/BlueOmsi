@@ -38,6 +38,13 @@ impl AiBody {
         self.loose = loose;
     }
 
+    /// A loose body set turning at `deg_s` (a plugin's staged accident).
+    pub fn spin(&mut self, deg_s: f64) {
+        if self.loose && deg_s.is_finite() {
+            self.impact_yaw_rate = deg_s.clamp(-LOOSE_MAX_YAW_RATE, LOOSE_MAX_YAW_RATE);
+        }
+    }
+
     pub fn is_loose(&self) -> bool {
         self.loose
     }
